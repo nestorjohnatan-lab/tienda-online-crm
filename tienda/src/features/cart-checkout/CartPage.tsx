@@ -90,7 +90,9 @@ export function CartPage() {
                         <div className="amz-item__body">
                           <div className="amz-item__top">
                             <div>
-                              <h3>{product.name}</h3>
+                              <h3>
+                                <Link to={`/producto/${product.slug}`}>{product.name}</Link>
+                              </h3>
                               <p className="amz-item__meta">
                                 {product.sku}
                                 {product.oem_code ? ` · OEM ${product.oem_code}` : ''}
@@ -167,7 +169,7 @@ export function CartPage() {
               {lines.length > 0 && (
                 <footer className="amz-card__foot">
                   Subtotal ({selectedCount} {selectedCount === 1 ? 'producto' : 'productos'}):{' '}
-                  <strong>{money(selectedTotal)}</strong>
+                  <strong>{money(selectedTotal, settings.currency)}</strong>
                 </footer>
               )}
             </div>
@@ -183,9 +185,11 @@ export function CartPage() {
                         <img src={getProductImage(p)} alt={p.name} loading="lazy" />
                       </div>
                       <div className="amz-saved__info">
-                        <h3>{p.name}</h3>
+                        <h3>
+                          <Link to={`/producto/${p.slug}`}>{p.name}</Link>
+                        </h3>
                         <p className="price">{money(p.price, p.currency)}</p>
-                        <p className="amz-stock is-ok">
+                        <p className={`amz-stock ${p.in_stock ? 'is-ok' : 'is-low'}`}>
                           {p.in_stock ? `Disponible (${p.stock_quantity})` : 'Sin stock'}
                         </p>
                       </div>

@@ -72,6 +72,15 @@ export interface StoreProductDetail extends StoreProductSummary {
     readonly display_order: number;
     readonly is_primary: boolean;
   }[];
+  readonly related_products?: readonly StoreProductSummary[];
+}
+
+export interface CartValidationItem {
+  readonly product_id: number;
+  readonly price: number;
+  readonly stock_quantity: number;
+  readonly in_stock: boolean;
+  readonly is_active: boolean;
 }
 
 export interface CrmProductItem extends StoreProductSummary {
@@ -88,6 +97,8 @@ export interface CrmProductItem extends StoreProductSummary {
 
 export interface StoreProductQuery {
   readonly q?: string | undefined;
+  readonly brand?: string | undefined;
+  readonly vehicle?: string | undefined;
   readonly category_slug?: string | undefined;
   readonly store_slug?: string | undefined;
   readonly product_line?: ProductLine | undefined;
@@ -159,6 +170,7 @@ export interface CatalogRepositoryPort {
 
   listStoreProducts(query: StoreProductQuery): Promise<PaginatedData<StoreProductSummary>>;
   listTrendingSearches(limit: number): Promise<readonly TrendingSearchTerm[]>;
+  validateCartProducts(productIds: readonly number[]): Promise<readonly CartValidationItem[]>;
   findStoreProductBySlug(slug: string): Promise<StoreProductDetail | null>;
   listCrmProducts(params: {
     store_id?: number | null;

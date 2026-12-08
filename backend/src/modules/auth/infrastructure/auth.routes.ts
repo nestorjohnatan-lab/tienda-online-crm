@@ -9,7 +9,15 @@ import {
 } from '../../../shared/infrastructure/http/middlewares.js';
 import type { AuthService } from '../application/auth.service.js';
 
-const REFRESH_COOKIE_NAME = 'autofrio_refresh_token';
+export const REFRESH_COOKIE_NAME = 'autofrio_refresh_token';
+
+const updateProfileSchema = z.object({
+  full_name: z.string().trim().min(2, 'Nombre requerido').max(150),
+  phone: z.string().trim().min(6, 'Teléfono inválido').max(40),
+  document_id: z.string().trim().max(20).nullable().optional().default(null),
+  shipping_address: z.string().trim().min(5, 'Dirección requerida').max(300),
+  city: z.string().trim().min(2, 'Ciudad requerida').max(100),
+});
 
 const loginSchema = z.object({
   email: z.string().trim().email('Correo electrónico inválido').max(190),
@@ -128,14 +136,33 @@ export function createAuthRouter(authService: AuthService): Router {
     }
   });
 
-  router.get('/me', authenticateJwt, (req, res) => {
-    res.status(200).json(okResponse({ user: req.authUser }, 'Perfil obtenido correctamente'));
+  router.get('/me', authenticateJwt, async (req, res, next) => {
+    try {
+      const user = await authService.getProfile(req.authUser!.user_id);
+      res.status(200).json(okResponse({ user }, 'Perfil obtenido correctamente'));
+    } catch (err) {
+      next(err);
+    }
   });
+
+  router.patch(
+    '/me',
+    authenticateJwt,
+    validateBody(updateProfileSchema),
+    async (req, res, next) => {
+      try {
+        const user = await authService.updateProfile(req.authUser!.user_id, req.body);
+        res.status(200).json(okResponse({ user }, 'Perfil actualizado correctamente'));
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   return router;
 }
 
-function setRefreshCookie(res: Response, token: string): void {
+export function setRefreshCookie(res: Response, token: string): void {
   res.cookie(REFRESH_COOKIE_NAME, token, {
     httpOnly: true,
     secure: env.COOKIE_SECURE,

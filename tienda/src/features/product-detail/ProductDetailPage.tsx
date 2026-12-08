@@ -13,7 +13,8 @@ import type { ProductDetail, ProductQuestion, ProductReview } from '../../shared
 import { getMockProductDetail, mockQuestions, mockReviews } from '../../shared/api/mock-data';
 import { useCart } from '../../shared/cart/CartContext';
 import { useCustomerAuth } from '../../shared/auth/CustomerAuthContext';
-import { getProductImage, money, moneyBs } from '../../shared/ui/molecules/ProductCard';
+import { useSeo } from '../../shared/seo/useSeo';
+import { getProductImage, money, moneyBs, ProductCard } from '../../shared/ui/molecules/ProductCard';
 
 function RatingStars({ value, size = 15 }: { value: number; size?: number }) {
   const full = Math.round(value);
@@ -47,7 +48,31 @@ export function ProductDetailPage() {
   // Form Q&A (solo autenticado)
   const [qText, setQText] = useState('');
   const [qBusy, setQBusy] = useState(false);
-  const [qMsg, setQMsg] = useState<string | null>(null);
+  const [qFeedback, setQFeedback] = useState<{ text: string; isError: boolean } | null>(null);
+  const [qty, setQty] = useState(1);
+
+  useSeo({
+    title: product ? `${product.name} | NEXORA Market` : 'Producto | NEXORA Market',
+    description: product?.short_description || product?.description || 'Detalle de producto en NEXORA Market',
+    image: activeImg || null,
+    jsonLd: product
+      ? {
+          '@context': 'https://schema.org',
+          '@type': 'Product',
+          name: product.name,
+          sku: product.sku,
+          brand: product.brand ? { '@type': 'Brand', name: product.brand } : undefined,
+          description: product.description ?? product.short_description ?? product.name,
+          image: activeImg || undefined,
+          offers: {
+            '@type': 'Offer',
+            priceCurrency: product.currency,
+            price: product.price,
+            availability: product.in_stock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+          },
+        }
+      : null,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -64,8 +89,8 @@ export function ProductDetailPage() {
         setActiveImg(firstImg);
 
         const [qs, revs] = await Promise.all([
-          storeApi.productQuestions(p.product_id).catch(() => mockQuestions),
-          storeApi.productReviews(p.product_id).catch(() => mockReviews),
+          storeApi.productQuestions(p.product_id).catch(() => []),
+          storeApi.productReviews(p.product_id).catch(() => []),
         ]);
         if (!cancelled) {
           setQuestions(qs);
@@ -96,15 +121,23 @@ export function ProductDetailPage() {
   const handleAskQuestion = async (e: FormEvent) => {
     e.preventDefault();
     if (!product || !accessToken) return;
+    const trimmed = qText.trim();
+    if (trimmed.length < 5) {
+      setQFeedback({ text: 'Escribe al menos 5 caracteres en tu pregunta.', isError: true });
+      return;
+    }
     setQBusy(true);
-    setQMsg(null);
+    setQFeedback(null);
     try {
-      const created = await storeApi.askQuestion(product.product_id, qText, accessToken);
+      const created = await storeApi.askQuestion(product.product_id, trimmed, accessToken);
       setQuestions((prev) => [created, ...prev]);
       setQText('');
-      setQMsg('¡Pregunta enviada! La tienda te responderá pronto.');
+      setQFeedback({ text: '¡Pregunta enviada! La tienda te responderá pronto.', isError: false });
     } catch (err) {
-      setQMsg(err instanceof Error ? err.message : 'No se pudo enviar la pregunta');
+      setQFeedback({
+        text: err instanceof Error ? err.message : 'No se pudo enviar la pregunta',
+        isError: true,
+      });
     } finally {
       setQBusy(false);
     }
@@ -196,14 +229,46 @@ export function ProductDetailPage() {
               {product.short_description && <p className="pdp-desc">{product.short_description}</p>}
               {product.description && <p className="pdp-desc muted">{product.description}</p>}
 
+              {(product.vehicle_compatibility || (product.technical_specs && Object.keys(product.technical_specs).length > 0)) && (
+                <div className="pdp-specs">
+                  {product.vehicle_compatibility && (
+                    <p><strong>Compatibilidad / Especificaciones:</strong> {product.vehicle_compatibility}</p>
+                  )}
+                  {product.technical_specs && (
+                    <ul>
+                      {Object.entries(product.technical_specs).map(([k, v]) => (
+                        <li key={k}><span>{k}:</span> <strong>{String(v)}</strong></li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
               <div className="pdp-actions">
                 <span className={`stock ${!product.in_stock ? 'stock--out' : ''}`}>
                   {product.in_stock ? `Disponible (${product.stock_quantity} unid.)` : 'Agotado'}
                 </span>
+                {product.in_stock && (
+                  <label className="pdp-qty">
+                    <span>Cant.</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={product.stock_quantity}
+                      value={qty}
+                      onChange={(e) =>
+                        setQty(Math.max(1, Math.min(product.stock_quantity, Number(e.target.value) || 1)))
+                      }
+                      aria-label="Cantidad"
+                    />
+                  </label>
+                )}
                 <button
                   className="btn btn--primary btn--pill"
                   disabled={!product.in_stock}
-                  onClick={() => add(product)}
+                  onClick={() => {
+                    for (let i = 0; i < qty; i += 1) add(product);
+                  }}
                 >
                   <ShoppingCart size={16} />
                   {product.in_stock ? 'Agregar al carrito' : 'Sin stock'}
@@ -263,6 +328,7 @@ export function ProductDetailPage() {
                   <input
                     required
                     minLength={5}
+                    maxLength={600}
                     placeholder={`Pregunta como ${user.full_name} sobre compatibilidad, garantía o envío...`}
                     value={qText}
                     onChange={(e) => setQText(e.target.value)}
@@ -272,7 +338,9 @@ export function ProductDetailPage() {
                     {qBusy ? 'Enviando…' : 'Preguntar'}
                   </button>
                 </div>
-                {qMsg && <p className="pdp-feedback">{qMsg}</p>}
+                {qFeedback && (
+                  <p className={`pdp-feedback ${qFeedback.isError ? 'is-error' : ''}`}>{qFeedback.text}</p>
+                )}
               </form>
             ) : (
               <div className="pdp-form pdp-form--card">
@@ -353,6 +421,19 @@ export function ProductDetailPage() {
           </div>
         </div>
       </section>
+      {product.related_products && product.related_products.length > 0 && (
+        <section className="section section--dark">
+          <div className="container">
+            <p className="eyebrow">También te puede interesar</p>
+            <h2 className="page-title" style={{ marginBottom: 20 }}>Productos relacionados</h2>
+            <div className="grid grid--prods">
+              {product.related_products.map((rp) => (
+                <ProductCard key={rp.product_id} product={rp} />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
     </>
   );
 }

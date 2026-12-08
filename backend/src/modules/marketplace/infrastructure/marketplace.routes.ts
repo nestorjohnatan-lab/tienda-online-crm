@@ -4,11 +4,14 @@ import { okResponse } from '../../../shared/contracts/api-response.js';
 import { env } from '../../../shared/infrastructure/config/env.js';
 import {
   authenticateJwt,
+  optionalAuthenticateJwt,
   requireRoles,
+  safeUrlSchema,
   validateBody,
   validateParams,
   validateQuery,
 } from '../../../shared/infrastructure/http/middlewares.js';
+import { setRefreshCookie } from '../../auth/infrastructure/auth.routes.js';
 import type { MarketplaceService } from '../application/marketplace.service.js';
 
 const slugParamSchema = z.object({
@@ -44,7 +47,7 @@ const registerStoreSchema = z.object({
   description: z.string().trim().max(1000).nullable().optional(),
   city: z.string().trim().min(2).max(100),
   phone: z.string().trim().min(6).max(40),
-  logo_url: z.string().trim().max(500).nullable().optional(),
+  logo_url: safeUrlSchema.nullable().optional(),
 });
 
 const updateStoreSchema = z.object({
@@ -53,8 +56,8 @@ const updateStoreSchema = z.object({
   city: z.string().trim().max(100).nullable().optional(),
   phone: z.string().trim().max(40).nullable().optional(),
   email: z.string().trim().email().max(190).nullable().optional(),
-  logo_url: z.string().trim().max(500).nullable().optional(),
-  banner_url: z.string().trim().max(500).nullable().optional(),
+  logo_url: safeUrlSchema.nullable().optional(),
+  banner_url: safeUrlSchema.nullable().optional(),
 });
 
 const askQuestionSchema = z.object({
@@ -81,8 +84,17 @@ const contactQuerySchema = z.object({
   contact: z.string().trim().min(4).max(190),
 });
 
+const buyerLookupSchema = z
+  .object({
+    tracking_token: z.string().trim().length(32).optional(),
+    contact: z.string().trim().min(4).max(190).optional(),
+  })
+  .optional()
+  .default({});
+
 const buyerMessageSchema = z.object({
-  contact: z.string().trim().min(4).max(190),
+  tracking_token: z.string().trim().length(32).optional(),
+  contact: z.string().trim().min(4).max(190).optional(),
   message_text: z.string().trim().min(1).max(1000),
 });
 
@@ -125,13 +137,7 @@ export function createStoreMarketplaceRouter(service: MarketplaceService): Route
         ipAddress: req.ip ?? null,
       });
 
-      res.cookie('refresh_token', result.refresh_token, {
-        httpOnly: true,
-        sameSite: 'strict',
-        secure: env.NODE_ENV === 'production',
-        path: '/api/v1/auth',
-        maxAge: env.JWT_REFRESH_TTL_DAYS * 86400 * 1000,
-      });
+      setRefreshCookie(res, result.refresh_token);
 
       res.status(201).json(
         okResponse(
@@ -223,8 +229,30 @@ export function createStoreMarketplaceRouter(service: MarketplaceService): Route
   });
 
   // Chat privado de pedido (Comprador -> Tienda)
+  router.post(
+    '/orders/:order_number/messages/lookup',
+    optionalAuthenticateJwt,
+    validateParams(orderNumberParamSchema),
+    validateBody(buyerLookupSchema),
+    async (req, res, next) => {
+      try {
+        const contactOrEmail = req.body.contact || req.authUser?.email || '';
+        const data = await service.listBuyerOrderMessages(
+          String(req.params.order_number),
+          contactOrEmail,
+          req.body.tracking_token,
+          req.authUser?.user_id,
+        );
+        res.status(200).json(okResponse(data, 'Mensajes del pedido obtenidos'));
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
   router.get(
     '/orders/:order_number/messages',
+    optionalAuthenticateJwt,
     validateParams(orderNumberParamSchema),
     validateQuery(contactQuerySchema),
     async (req, res, next) => {
@@ -232,6 +260,8 @@ export function createStoreMarketplaceRouter(service: MarketplaceService): Route
         const data = await service.listBuyerOrderMessages(
           String(req.params.order_number),
           String(req.query.contact),
+          undefined,
+          req.authUser?.user_id,
         );
         res.status(200).json(okResponse(data, 'Mensajes del pedido obtenidos'));
       } catch (err) {
@@ -242,13 +272,16 @@ export function createStoreMarketplaceRouter(service: MarketplaceService): Route
 
   router.post(
     '/orders/:order_number/messages',
+    optionalAuthenticateJwt,
     validateParams(orderNumberParamSchema),
     validateBody(buyerMessageSchema),
     async (req, res, next) => {
       try {
         const created = await service.sendBuyerOrderMessage({
           order_number: String(req.params.order_number),
-          contact: req.body.contact,
+          contact: req.body.contact || req.authUser?.email || '',
+          tracking_token: req.body.tracking_token,
+          auth_user_id: req.authUser?.user_id,
           message_text: req.body.message_text,
         });
         res.status(201).json(okResponse(created, 'Mensaje enviado a la tienda'));

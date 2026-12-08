@@ -25,6 +25,7 @@ interface StoredIdempotencyRow {
   request_hash: string;
   response_status: number;
   response_body: string;
+  expires_at: Date;
 }
 
 export async function runIdempotentTransaction<TBody>(
@@ -37,15 +38,15 @@ export async function runIdempotentTransaction<TBody>(
 
   return withTransaction(async (conn) => {
     const existingRows = (await conn.query(
-      `SELECT request_hash, response_status, response_body
+      `SELECT request_hash, response_status, response_body, expires_at
          FROM idempotency_keys
-        WHERE idempotency_key = ? AND endpoint = ? AND expires_at > NOW(3)
+        WHERE idempotency_key = ? AND endpoint = ?
         LIMIT 1 FOR UPDATE`,
       [key, endpoint],
     )) as StoredIdempotencyRow[];
 
     const existing = existingRows[0];
-    if (existing) {
+    if (existing && new Date(existing.expires_at).getTime() > Date.now()) {
       if (existing.request_hash !== requestHash) {
         throw new ConflictError(
           'La misma Idempotency-Key ya fue utilizada con un payload diferente',
@@ -62,12 +63,21 @@ export async function runIdempotentTransaction<TBody>(
     const result = await work(conn);
     const expiresAt = new Date(Date.now() + env.IDEMPOTENCY_TTL_HOURS * 3600 * 1000);
 
-    await conn.query(
-      `INSERT INTO idempotency_keys
-        (idempotency_key, endpoint, request_hash, response_status, response_body, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [key, endpoint, requestHash, result.statusCode, JSON.stringify(result.body), expiresAt],
-    );
+    if (existing) {
+      await conn.query(
+        `UPDATE idempotency_keys
+            SET request_hash = ?, response_status = ?, response_body = ?, expires_at = ?, created_at = NOW(3)
+          WHERE idempotency_key = ? AND endpoint = ?`,
+        [requestHash, result.statusCode, JSON.stringify(result.body), expiresAt, key, endpoint],
+      );
+    } else {
+      await conn.query(
+        `INSERT INTO idempotency_keys
+          (idempotency_key, endpoint, request_hash, response_status, response_body, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [key, endpoint, requestHash, result.statusCode, JSON.stringify(result.body), expiresAt],
+      );
+    }
 
     return {
       statusCode: result.statusCode,

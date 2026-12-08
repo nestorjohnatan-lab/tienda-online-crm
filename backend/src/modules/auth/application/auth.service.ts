@@ -96,6 +96,51 @@ export class AuthService {
     return this.issueSession(user, params.userAgent, params.ipAddress);
   }
 
+  async getProfile(userId: number) {
+    const user = await this.authRepo.findUserById(userId);
+    if (!user || !user.is_active) {
+      throw new UnauthorizedError('Usuario no encontrado o inactivo');
+    }
+    return {
+      user_id: user.user_id,
+      full_name: user.full_name,
+      email: user.email,
+      role: user.role,
+      store_id: user.store_id,
+      phone: user.phone ?? null,
+      shipping_address: user.shipping_address ?? null,
+      city: user.city ?? null,
+      document_id: user.document_id ?? null,
+    };
+  }
+
+  async updateProfile(
+    userId: number,
+    input: {
+      full_name: string;
+      phone: string;
+      document_id: string | null;
+      shipping_address: string;
+      city: string;
+    },
+  ) {
+    const updated = await this.authRepo.updateCustomerProfile(userId, input);
+    if (!updated) {
+      throw new UnauthorizedError('Usuario no encontrado');
+    }
+    return {
+      user_id: updated.user_id,
+      full_name: updated.full_name,
+      email: updated.email,
+      role: updated.role,
+      store_id: updated.store_id,
+      phone: updated.phone ?? null,
+      shipping_address: updated.shipping_address ?? null,
+      city: updated.city ?? null,
+      document_id: updated.document_id ?? null,
+    };
+  }
+
   async logout(refreshToken: string | undefined): Promise<void> {
     if (!refreshToken) return;
     await this.authRepo.revokeRefreshToken(this.hashToken(refreshToken));

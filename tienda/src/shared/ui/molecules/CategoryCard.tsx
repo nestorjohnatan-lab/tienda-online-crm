@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
+import { resolveMediaUrl } from '../../api/client';
 import type { StoreCategory } from '../../api/contracts';
 
 const FALLBACK_IMAGES: Record<string, string> = {
@@ -13,7 +14,8 @@ const FALLBACK_IMAGES: Record<string, string> = {
 
 export function CategoryCard({ category }: { category: StoreCategory }) {
   const cool = category.product_line === 'refrigeracion_vehicular';
-  const imgSrc = FALLBACK_IMAGES[category.slug] ?? category.image_url ?? '/media/products/compresor-ac.jpg';
+  const fallbackUrl = FALLBACK_IMAGES[category.slug] ?? '/media/products/compresor-ac.jpg';
+  const imgSrc = category.image_url ? resolveMediaUrl(category.image_url) : fallbackUrl;
 
   return (
     <Link

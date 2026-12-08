@@ -104,7 +104,25 @@ export interface StoreSettings {
   readonly currency: string;
   readonly bcv_rate: number;
   readonly show_bs_prices: boolean;
+  readonly whatsapp_phone?: string;
+  readonly shipping_agencies?: readonly string[];
   readonly payment_accounts: PaymentAccountsConfig;
+}
+
+export interface UpdateProfileRequest {
+  readonly full_name: string;
+  readonly phone: string;
+  readonly document_id?: string | null;
+  readonly shipping_address: string;
+  readonly city: string;
+}
+
+export interface CartValidationItem {
+  readonly product_id: number;
+  readonly price: number;
+  readonly stock_quantity: number;
+  readonly in_stock: boolean;
+  readonly is_active: boolean;
 }
 
 export interface StoreUser {
@@ -168,6 +186,7 @@ export interface ProductDetail extends StoreProductSummary {
     readonly display_order: number;
     readonly is_primary: boolean;
   }[];
+  readonly related_products?: readonly StoreProductSummary[];
 }
 
 export interface ProductQuestion {
@@ -218,8 +237,11 @@ export interface CreateStoreOrderRequest {
     readonly city: string;
   };
   readonly payment_method: 'efectivo' | 'transferencia' | 'tarjeta' | 'pago_movil' | 'zelle' | 'binance' | 'otro';
+  readonly delivery_type?: 'delivery' | 'retira_tienda';
+  readonly shipping_agency?: string | null;
+  readonly payment_reference?: string | null;
   readonly notes?: string;
-  readonly payment_receipt_data?: string;
+  readonly payment_receipt_data?: string | null;
   readonly items: readonly {
     readonly product_id: number;
     readonly quantity: number;
@@ -232,7 +254,10 @@ export interface CreateStoreOrderResponse {
   readonly order_status: string;
   readonly subtotal: number;
   readonly tax_amount: number;
+  readonly delivery_fee?: number;
+  readonly shipping_agency?: string | null;
   readonly total_amount: number;
   readonly currency: string;
+  readonly tracking_token?: string;
   readonly created_at: string;
 }

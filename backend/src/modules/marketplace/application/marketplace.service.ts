@@ -224,8 +224,18 @@ export class MarketplaceService {
   }
 
   // Order Private Messaging
-  async listBuyerOrderMessages(orderNumber: string, contact: string) {
-    const access = await this.repo.verifyBuyerOrderAccess(orderNumber, contact);
+  async listBuyerOrderMessages(
+    orderNumber: string,
+    contact: string,
+    trackingToken?: string,
+    authUserId?: number,
+  ) {
+    const access = await this.repo.verifyBuyerOrderAccess(
+      orderNumber,
+      contact,
+      trackingToken,
+      authUserId,
+    );
     if (!access) throw new NotFoundError('Pedido no encontrado');
     return {
       order_id: access.order_id,
@@ -238,16 +248,23 @@ export class MarketplaceService {
   async sendBuyerOrderMessage(input: {
     order_number: string;
     contact: string;
+    tracking_token?: string | undefined;
+    auth_user_id?: number | undefined;
     message_text: string;
   }) {
-    const access = await this.repo.verifyBuyerOrderAccess(input.order_number, input.contact);
+    const access = await this.repo.verifyBuyerOrderAccess(
+      input.order_number,
+      input.contact,
+      input.tracking_token,
+      input.auth_user_id,
+    );
     if (!access) throw new NotFoundError('Pedido no encontrado');
     return this.repo.createOrderMessage({
       order_id: access.order_id,
       store_id: access.store_id,
       sender_role: 'buyer',
       sender_name: access.customer_name,
-      sender_user_id: null,
+      sender_user_id: input.auth_user_id ?? null,
       message_text: input.message_text.trim(),
     });
   }

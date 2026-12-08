@@ -8,6 +8,11 @@ const envSchema = z.object({
 
   CORS_TIENDA_ORIGIN: z.string().url().default('http://localhost:5173'),
   CORS_CRM_ORIGIN: z.string().url().default('http://localhost:5174'),
+  CORS_EXTRA_ORIGINS: z.string().optional().default(''),
+
+  UPLOADS_DIR: z.string().optional(),
+  DEFAULT_DEPOSITO_ID: z.coerce.number().int().positive().optional(),
+  NOTIFICATION_WEBHOOK_URL: z.string().url().optional().or(z.literal('')).default(''),
 
   DB_HOST: z.string().min(1).default('127.0.0.1'),
   DB_PORT: z.coerce.number().int().min(1).max(65535).default(3306),

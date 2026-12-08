@@ -1,9 +1,11 @@
+import crypto from 'node:crypto';
 import { dbPool, withTransaction } from '../../../shared/infrastructure/database/pool.js';
 import type { UserRole } from '../../../shared/infrastructure/http/middlewares.js';
 import type {
   AuthRepositoryPort,
   RefreshTokenRecord,
   RegisterCustomerInput,
+  UpdateCustomerProfileInput,
   UserEntity,
 } from '../domain/auth.repository.js';
 
@@ -80,25 +82,28 @@ export class MariaDbAuthRepository implements AuthRepositoryPort {
 
   async registerCustomer(input: RegisterCustomerInput): Promise<UserEntity> {
     const emailLower = input.email.toLowerCase();
-    const docId = input.document_id || 'V-00000000';
+    const docId =
+      input.document_id?.trim() ||
+      `WEB-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
 
     const userId = await withTransaction(async (conn) => {
       let clienteId: number;
       const existingCli = (await conn.query(
-        `SELECT id FROM clientes WHERE email = ? OR cedula_rif = ? LIMIT 1`,
-        [emailLower, docId],
+        `SELECT id FROM clientes WHERE email = ? LIMIT 1`,
+        [emailLower],
       )) as { id: number }[];
 
       if (existingCli[0]) {
         clienteId = Number(existingCli[0].id);
       } else {
         const cliRes = (await conn.query(
-          `INSERT INTO clientes (cedula_rif, nombre, direccion, telefono, email)
-           VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO clientes (cedula_rif, nombre, direccion, telefono, whatsapp, email)
+           VALUES (?, ?, ?, ?, ?, ?)`,
           [
             docId,
             input.full_name,
-            input.shipping_address,
+            `${input.shipping_address} (${input.city})`,
+            input.phone,
             input.phone,
             emailLower,
           ],
@@ -124,6 +129,52 @@ export class MariaDbAuthRepository implements AuthRepositoryPort {
     const created = await this.findUserById(userId);
     if (!created) throw new Error('Invariant broken: usuario cliente recién creado no encontrado');
     return created;
+  }
+
+  async updateCustomerProfile(
+    userId: number,
+    input: UpdateCustomerProfileInput,
+  ): Promise<UserEntity | null> {
+    await withTransaction(async (conn) => {
+      const rows = (await conn.query(
+        `SELECT id, email, cliente_id FROM usuarios WHERE id = ? LIMIT 1 FOR UPDATE`,
+        [userId],
+      )) as { id: number; email: string; cliente_id: number | null }[];
+      const user = rows[0];
+      if (!user) return;
+
+      const addressFull = `${input.shipping_address} (${input.city})`;
+      const docTrimmed = input.document_id?.trim() || null;
+
+      await conn.query(
+        `UPDATE usuarios SET nombre = ?, cedula = COALESCE(?, cedula) WHERE id = ?`,
+        [input.full_name, docTrimmed, userId],
+      );
+
+      if (user.cliente_id) {
+        await conn.query(
+          `UPDATE clientes
+              SET nombre = ?, telefono = ?, whatsapp = ?, direccion = ?,
+                  cedula_rif = COALESCE(?, cedula_rif)
+            WHERE id = ?`,
+          [input.full_name, input.phone, input.phone, addressFull, docTrimmed, user.cliente_id],
+        );
+      } else {
+        const docForInsert =
+          docTrimmed || `WEB-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+        const cliRes = (await conn.query(
+          `INSERT INTO clientes (cedula_rif, nombre, direccion, telefono, whatsapp, email)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [docForInsert, input.full_name, addressFull, input.phone, input.phone, user.email],
+        )) as { insertId: number };
+        await conn.query(`UPDATE usuarios SET cliente_id = ? WHERE id = ?`, [
+          Number(cliRes.insertId),
+          userId,
+        ]);
+      }
+    });
+
+    return this.findUserById(userId);
   }
 
   async updateLastLogin(_userId: number): Promise<void> {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useBanners } from '../../shared/api/client';
+import { resolveMediaUrl, useBanners } from '../../shared/api/client';
 
 const BANNER_FALLBACKS = [
   '/media/banners/hero-refrigeracion.jpg',
@@ -34,6 +34,7 @@ export function HeroCarousel() {
       className="hero"
       aria-roledescription="carrusel"
       aria-label="Promociones destacadas"
+      tabIndex={0}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onKeyDown={(e) => {
@@ -42,7 +43,8 @@ export function HeroCarousel() {
       }}
     >
       {banners.map((b, i) => {
-        const bgUrl = BANNER_FALLBACKS[i % BANNER_FALLBACKS.length] ?? b.image_url;
+        const fallbackUrl = BANNER_FALLBACKS[i % BANNER_FALLBACKS.length] ?? '/media/banners/hero-refrigeracion.jpg';
+        const bgUrl = b.image_url ? resolveMediaUrl(b.image_url) : fallbackUrl;
         return (
           <div
             key={b.banner_id}
@@ -55,8 +57,16 @@ export function HeroCarousel() {
               src={bgUrl}
               alt={b.image_alt || b.title}
               className="hero__img"
+              width={1400}
+              height={560}
               loading={i === 0 ? 'eager' : 'lazy'}
+              fetchPriority={i === 0 ? 'high' : undefined}
               decoding="async"
+              onError={(e) => {
+                if (e.currentTarget.src !== window.location.origin + fallbackUrl) {
+                  e.currentTarget.src = fallbackUrl;
+                }
+              }}
             />
             <div className="hero__scrim" aria-hidden="true" />
             <div className="container hero__content">
@@ -97,6 +107,7 @@ export function HeroCarousel() {
                 key={b.banner_id}
                 className={i === index ? 'is-active' : ''}
                 aria-label={`Ir al banner ${i + 1}`}
+                aria-current={i === index ? 'true' : undefined}
                 onClick={() => setIndex(i)}
               />
             ))}

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { okResponse } from '../../../shared/contracts/api-response.js';
 import {
   requireRoles,
+  safeUrlSchema,
   validateBody,
   validateParams,
 } from '../../../shared/infrastructure/http/middlewares.js';
@@ -17,10 +18,10 @@ const upsertBannerSchema = z.object({
   title: z.string().trim().min(2).max(140),
   highlight_text: z.string().trim().max(80).nullable().optional().default(null),
   subtitle: z.string().trim().max(280).nullable().optional().default(null),
-  image_url: z.string().trim().min(1).max(500),
+  image_url: safeUrlSchema,
   image_alt: z.string().trim().min(2).max(200),
   cta_label: z.string().trim().min(1).max(60).default('Explorar Catálogo'),
-  cta_url: z.string().trim().min(1).max(300).default('/catalogo'),
+  cta_url: safeUrlSchema.default('/catalogo'),
   display_order: z.coerce.number().int().min(0).default(0),
   is_active: z.boolean().default(true),
   starts_at: z.string().datetime().nullable().optional().default(null),

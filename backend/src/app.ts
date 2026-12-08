@@ -64,29 +64,23 @@ export function createApp(): express.Express {
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   );
+  const extraOrigins = env.CORS_EXTRA_ORIGINS.split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const allowedExplicit = new Set([env.CORS_TIENDA_ORIGIN, env.CORS_CRM_ORIGIN, ...extraOrigins]);
+
   app.use(
     cors({
       origin: (requestOrigin, callback) => {
         if (!requestOrigin) return callback(null, true);
-        const allowedExplicit = [
-          env.CORS_TIENDA_ORIGIN,
-          env.CORS_CRM_ORIGIN,
-          'http://localhost:5173',
-          'http://localhost:5174',
-          'http://127.0.0.1:5173',
-          'http://127.0.0.1:5174',
-          'http://162.245.188.254:5173',
-          'http://162.245.188.254:5174',
-          'http://162.245.188.254',
-          'https://162.245.188.254',
-        ];
         if (
-          allowedExplicit.includes(requestOrigin) ||
-          /^http:\/\/(localhost|127\.0\.0\.1|162\.245\.188\.254)(:[0-9]+)?$/.test(requestOrigin)
+          allowedExplicit.has(requestOrigin) ||
+          (env.NODE_ENV !== 'production' &&
+            /^https?:\/\/(localhost|127\.0\.0\.1)(:[0-9]+)?$/.test(requestOrigin))
         ) {
           return callback(null, true);
         }
-        return callback(null, true);
+        return callback(null, false);
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'OPTIONS'],
@@ -140,20 +134,55 @@ export function createApp(): express.Express {
     );
   });
 
-  // Archivos subidos (fotos de productos, logos, banners)
-  app.use('/media/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
+  // Archivos subidos (propiedad exclusiva de tienda-online-crm, fuera de sva_online)
+  const uploadsRoot = env.UPLOADS_DIR
+    ? path.resolve(env.UPLOADS_DIR)
+    : path.resolve(process.cwd(), 'uploads');
+  app.use(
+    '/media/uploads',
+    (_req, res, next) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      next();
+    },
+    express.static(uploadsRoot),
+  );
 
   // Observabilidad
   app.use('/health', createHealthRouter());
 
   // API v1
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: env.NODE_ENV === 'test' ? 500 : 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: errorResponse('RATE_LIMIT_EXCEEDED', 'Demasiados intentos de autenticación'),
+  });
+  const orderLimiter = rateLimit({
+    windowMs: 10 * 60 * 1000,
+    limit: env.NODE_ENV === 'test' ? 500 : 25,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: errorResponse('RATE_LIMIT_EXCEEDED', 'Demasiadas operaciones sobre pedidos'),
+  });
+  const publicCache: express.RequestHandler = (_req, res, next) => {
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+    next();
+  };
+
   const apiV1 = Router();
+  apiV1.use('/auth/login', authLimiter);
+  apiV1.use('/auth/register', authLimiter);
   apiV1.use('/auth', createAuthRouter(authService));
 
   // Tienda Online (rutas públicas)
   const storeRouter = Router();
-  storeRouter.use('/banners', createStoreBannerRouter(bannerService));
-  storeRouter.use('/settings', createStoreSettingsRouter(settingsService));
+  storeRouter.use('/banners', publicCache, createStoreBannerRouter(bannerService));
+  storeRouter.use('/settings', publicCache, createStoreSettingsRouter(settingsService));
+  storeRouter.use('/categories', publicCache);
+  storeRouter.use('/stores/register', authLimiter);
+  storeRouter.use('/orders', orderLimiter);
   storeRouter.use('/', createStoreCatalogRouter(catalogService));
   storeRouter.use('/', createStoreMarketplaceRouter(marketplaceService));
   storeRouter.use('/orders', createStoreOrderRouter(saleService));

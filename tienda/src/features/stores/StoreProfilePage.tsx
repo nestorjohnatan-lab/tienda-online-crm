@@ -44,7 +44,7 @@ export function StoreProfilePage() {
 
   return (
     <>
-      <section className="section section--dark section--page">
+      <section className="section section--dark">
         <div className="container">
           {storeState.loading ? (
             <div className="skeleton" style={{ minHeight: '9rem' }} />
@@ -91,7 +91,7 @@ export function StoreProfilePage() {
             </div>
           </div>
 
-          <div className="prod-grid">
+          <div className="grid grid--prods">
             {productsState.loading ? (
               Array.from({ length: 4 }, (_, i) => <ProductSkeleton key={i} />)
             ) : productsState.data.items.length === 0 ? (

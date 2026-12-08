@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type {
   ApiResponse,
+  CartValidationItem,
   CreateStoreOrderRequest,
   CreateStoreOrderResponse,
   MarketplaceStore,
@@ -15,6 +16,7 @@ import type {
   StoreSettings,
   StoreUser,
   TrendingSearchTerm,
+  UpdateProfileRequest,
 } from './contracts';
 import { mockBanners, mockCategories, mockProducts, mockTrendingSearches } from './mock-data';
 
@@ -36,6 +38,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       signal: controller.signal,
     });
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.includes('application/json')) {
+      throw new Error(`Respuesta inesperada del servidor (HTTP ${res.status})`);
+    }
     const json = (await res.json()) as ApiResponse<T>;
     if (!res.ok || json.status !== 'success') {
       throw new Error(json.message || `HTTP ${res.status}`);
@@ -67,10 +73,25 @@ export const authApi = {
     }),
   refresh: () => request<AuthSessionResponse>('/auth/refresh', { method: 'POST' }),
   logout: () => request<{ logged_out: boolean }>('/auth/logout', { method: 'POST' }),
+  updateMe: (payload: UpdateProfileRequest, accessToken: string) =>
+    request<{ user: StoreUser }>('/auth/me', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(payload),
+    }),
 };
 
 export interface Paginated<T> {
   readonly items: readonly T[];
+  readonly pagination?: {
+    readonly page: number;
+    readonly page_size: number;
+    readonly total_items: number;
+    readonly total_pages: number;
+  };
 }
 
 export const storeApi = {
@@ -80,10 +101,20 @@ export const storeApi = {
   trendingSearches: (limit = 6) =>
     request<{ items: readonly TrendingSearchTerm[] }>(`/store/trending-searches?limit=${limit}`),
   settings: () => request<StoreSettings>('/store/settings'),
-  createOrder: (payload: CreateStoreOrderRequest, idempotencyKey: string) =>
+  validateCart: (productIds: readonly number[]) =>
+    request<{ items: readonly CartValidationItem[] }>('/store/cart/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product_ids: productIds }),
+    }),
+  createOrder: (payload: CreateStoreOrderRequest, idempotencyKey: string, accessToken?: string | null) =>
     request<CreateStoreOrderResponse>('/store/orders', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
       body: JSON.stringify(payload),
     }),
   productBySlug: (slug: string) => request<ProductDetail>(`/store/products/${encodeURIComponent(slug)}`),
@@ -144,20 +175,40 @@ export const storeApi = {
         total_amount: number;
         currency: string;
         store_name: string;
+        tracking_token?: string;
         created_at: string;
         items: readonly { product_id: number; product_name: string; quantity: number }[];
       }[]
     >('/store/my/orders', {
       headers: { Authorization: `Bearer ${accessToken}` },
     }),
-  orderMessages: (orderNumber: string, contact: string) =>
+  lookupOrderMessages: (
+    orderNumber: string,
+    payload: { tracking_token?: string; contact?: string },
+    accessToken?: string | null,
+  ) =>
     request<{ order_id: number; store_id: number; customer_name: string; messages: readonly OrderMessage[] }>(
-      `/store/orders/${encodeURIComponent(orderNumber)}/messages?contact=${encodeURIComponent(contact)}`,
+      `/store/orders/${encodeURIComponent(orderNumber)}/messages/lookup`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: JSON.stringify(payload),
+      },
     ),
-  sendOrderMessage: (orderNumber: string, payload: { contact: string; message_text: string }) =>
+  sendOrderMessage: (
+    orderNumber: string,
+    payload: { tracking_token?: string; contact?: string; message_text: string },
+    accessToken?: string | null,
+  ) =>
     request<OrderMessage>(`/store/orders/${encodeURIComponent(orderNumber)}/messages`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
       body: JSON.stringify(payload),
     }),
 };
@@ -193,44 +244,23 @@ export const useBanners = () =>
 export const useCategories = () =>
   useRemote(() => storeApi.categories().then((d) => d.items), mockCategories, []);
 
-const DEFAULT_SETTINGS: StoreSettings = {
+export const DEFAULT_SETTINGS: StoreSettings = {
   free_shipping_threshold: 150,
   free_shipping_enabled: true,
   currency: 'USD',
-  bcv_rate: 50,
+  bcv_rate: 88,
   show_bs_prices: true,
+  whatsapp_phone: '',
+  shipping_agencies: ['MRW', 'Zoom', 'Tealca', 'Domesa'],
   payment_accounts: {
-    pago_movil: {
-      enabled: true,
-      bank: 'Banesco (0134)',
-      phone: '0414-5550199',
-      document_id: 'J-50123456-0',
-      holder_name: 'NEXORA C.A.',
-    },
-    transferencia: {
-      enabled: true,
-      bank: 'Banesco',
-      account_number: '0134-0946-33-0001234567',
-      account_type: 'Corriente',
-      document_id: 'J-50123456-0',
-      holder_name: 'NEXORA C.A.',
-    },
-    zelle: {
-      enabled: true,
-      email: 'pagos@nexora-demo.com',
-      holder_name: 'NEXORA LLC',
-    },
-    binance: {
-      enabled: true,
-      pay_id: '518904321',
-      email: 'binance@nexora-demo.com',
-      holder_name: 'Nexora_Pay',
-    },
+    pago_movil: { enabled: false, bank: '', phone: '', document_id: '', holder_name: '' },
+    transferencia: { enabled: false, bank: '', account_number: '', account_type: 'Corriente', document_id: '', holder_name: '' },
+    zelle: { enabled: false, email: '', holder_name: '' },
+    binance: { enabled: false, pay_id: '', email: '', holder_name: '' },
   },
 };
 
-export const useStoreSettings = () =>
-  useRemote(() => storeApi.settings(), DEFAULT_SETTINGS, []);
+export { useStoreSettings } from '../settings/StoreSettingsContext';
 
 export const useProducts = (qs: string) =>
   useRemote(() => storeApi.products(qs).then((d) => d.items), mockProducts, [qs]);

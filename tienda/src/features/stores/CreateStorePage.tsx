@@ -4,7 +4,7 @@ import { CheckCircle2, Store } from 'lucide-react';
 import { storeApi } from '../../shared/api/client';
 import type { MarketplaceStore } from '../../shared/api/contracts';
 
-const ERP_URL = import.meta.env.VITE_ERP_URL ?? '/nexora/sva_online/';
+const SELLER_PORTAL_URL = import.meta.env.VITE_SELLER_PORTAL_URL ?? '/catalogo';
 
 export function CreateStorePage() {
   const [storeName, setStoreName] = useState('');
@@ -24,12 +24,12 @@ export function CreateStorePage() {
     setError(null);
     try {
       const res = await storeApi.registerStore({
-        store_name: storeName,
-        city,
-        phone,
-        description: description || undefined,
-        owner_name: ownerName,
-        owner_email: ownerEmail,
+        store_name: storeName.trim(),
+        city: city.trim(),
+        phone: phone.trim(),
+        description: description.trim() || undefined,
+        owner_name: ownerName.trim(),
+        owner_email: ownerEmail.trim(),
         password,
       });
       setCreatedStore(res.store);
@@ -52,17 +52,17 @@ export function CreateStorePage() {
         {createdStore ? (
           <div className="seller-card">
             <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 0 }}>
-              <CheckCircle2 size={22} color="#16a34a" /> ¡Tu tienda "{createdStore.name}" ya está activa!
+              <CheckCircle2 size={22} color="#16a34a" /> Solicitud recibida para "{createdStore.name}"
             </h2>
             <p className="muted">
-              Ya puedes ingresar al Panel Administrativo ERP con tu usuario para gestionar ventas, productos e inventario.
+              Tu tienda quedó registrada como pendiente de aprobación por el administrador.
             </p>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 16 }}>
-              <a href={ERP_URL} target="_blank" rel="noreferrer" className="btn btn--primary btn--pill">
-                Abrir Panel ERP &amp; Inventario
-              </a>
+              <Link to={SELLER_PORTAL_URL} className="btn btn--primary btn--pill">
+                Explorar catálogo
+              </Link>
               <Link to={`/tienda/${createdStore.slug}`} className="btn btn--outline btn--pill">
-                Ver perfil público de mi tienda
+                Ver perfil público
               </Link>
             </div>
           </div>
@@ -79,7 +79,7 @@ export function CreateStorePage() {
               </label>
               <label>
                 Teléfono / WhatsApp *
-                <input required minLength={6} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+584121234567" />
+                <input required type="tel" minLength={6} maxLength={40} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+584121234567" />
               </label>
               <label>
                 Tu nombre completo *

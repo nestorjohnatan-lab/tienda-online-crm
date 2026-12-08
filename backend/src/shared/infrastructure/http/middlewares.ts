@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { ZodError, type ZodTypeAny } from 'zod';
+import { z, ZodError, type ZodTypeAny } from 'zod';
 import { errorResponse } from '../../contracts/api-response.js';
 import {
   AppError,
@@ -72,6 +72,15 @@ export function validateBody<T extends ZodTypeAny>(schema: T) {
   };
 }
 
+export const safeUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine(
+    (v) => v.startsWith('/') || /^https?:\/\//i.test(v),
+    'URL inválida: solo se permiten rutas relativas o http(s)://',
+  );
+
 export function validateQuery<T extends ZodTypeAny>(schema: T) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const parsed = schema.safeParse(req.query);
@@ -79,7 +88,11 @@ export function validateQuery<T extends ZodTypeAny>(schema: T) {
       next(zodToValidationError(parsed.error));
       return;
     }
-    Object.assign(req.query, parsed.data);
+    const target = req.query as Record<string, unknown>;
+    for (const k of Object.keys(target)) {
+      delete target[k];
+    }
+    Object.assign(target, parsed.data);
     next();
   };
 }
@@ -91,7 +104,11 @@ export function validateParams<T extends ZodTypeAny>(schema: T) {
       next(zodToValidationError(parsed.error));
       return;
     }
-    Object.assign(req.params, parsed.data);
+    const target = req.params as Record<string, unknown>;
+    for (const k of Object.keys(target)) {
+      delete target[k];
+    }
+    Object.assign(target, parsed.data);
     next();
   };
 }
@@ -110,6 +127,32 @@ interface JwtAccessPayload {
   role: UserRole;
   full_name: string;
   store_id?: number | null;
+}
+
+export function optionalAuthenticateJwt(req: Request, _res: Response, next: NextFunction): void {
+  const authHeader = req.header('authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    next();
+    return;
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) {
+    next();
+    return;
+  }
+  try {
+    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as JwtAccessPayload;
+    req.authUser = {
+      user_id: Number(decoded.sub),
+      email: decoded.email,
+      role: decoded.role,
+      full_name: decoded.full_name,
+      store_id: decoded.store_id ?? null,
+    };
+  } catch {
+    // Token opcional inválido: continuar como invitado
+  }
+  next();
 }
 
 export function authenticateJwt(req: Request, _res: Response, next: NextFunction): void {

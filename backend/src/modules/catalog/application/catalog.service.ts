@@ -37,6 +37,10 @@ export class CatalogService {
     return this.catalogRepo.listTrendingSearches(limit);
   }
 
+  validateCartProducts(productIds: readonly number[]) {
+    return this.catalogRepo.validateCartProducts(productIds);
+  }
+
   async getStoreProductBySlug(slug: string) {
     const product = await this.catalogRepo.findStoreProductBySlug(slug);
     if (!product) throw new NotFoundError(`Producto '${slug}' no encontrado`);

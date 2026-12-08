@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Tienda Online & CRM - AutoFrío PRO / Mexora
+ * Tienda Online - AutoFrío PRO / Nexora
  * Punto de entrada y verificador de entorno de desarrollo.
  */
 
@@ -18,7 +18,6 @@ function isPortOpen(string $host, int $port, float $timeout = 0.15): bool {
 
 $tiendaActive = isPortOpen('127.0.0.1', 5173);
 $backendActive = isPortOpen('127.0.0.1', 3100);
-$crmActive = isPortOpen('127.0.0.1', 5174);
 
 // Si se solicita redirección forzada inmediata
 if (isset($_GET['go']) && $tiendaActive) {
@@ -31,7 +30,7 @@ if (isset($_GET['go']) && $tiendaActive) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tienda Online &amp; CRM · AutoFrío PRO (Mexora)</title>
+    <title>Tienda Online · AutoFrío PRO (Nexora)</title>
     <style>
         :root {
             --bg-body: #0b0f19;
@@ -226,7 +225,7 @@ if (isset($_GET['go']) && $tiendaActive) {
             <p>La vitrina online de AutoFrío PRO está corriendo y conectada a la base de datos <code>test_sva_online</code>.</p>
             <div class="actions">
                 <a href="http://localhost:5173/" id="launchBtn" class="btn btn--primary">Abrir Tienda Web (localhost:5173) ↗</a>
-                <a href="/nexora/" class="btn btn--secondary">← Volver al Hub NEXORA</a>
+                <a href="/Nexora/" class="btn btn--secondary">← Volver al Hub NEXORA</a>
             </div>
             <div class="countdown-notice" id="countdownNotice">
                 Redirigiendo automáticamente en <strong id="timer">3</strong>s... <a href="#" id="cancelRedirect" style="color: var(--brand-primary); text-decoration: underline;">Cancelar</a>
@@ -261,17 +260,17 @@ if (isset($_GET['go']) && $tiendaActive) {
             
             <div class="command-box">
                 <span>1. Iniciar Tienda Web (React + Vite):</span>
-                cd /var/www/nexora/tienda-online-crm/tienda &amp;&amp; npm run dev
+                cd /srv/http/Nexora/tienda-online-crm/tienda &amp;&amp; npm run dev
             </div>
 
             <div class="command-box">
                 <span>2. Iniciar API Backend (Node.js REST):</span>
-                cd /var/www/nexora/tienda-online-crm/backend &amp;&amp; npm run dev
+                cd /srv/http/Nexora/tienda-online-crm/backend &amp;&amp; npm run dev
             </div>
 
             <div class="actions">
-                <a href="/nexora/" class="btn btn--primary">← Ir al Hub NEXORA Suite</a>
-                <a href="/nexora/sva_online/" class="btn btn--secondary">Abrir SVA ERP &amp; POS</a>
+                <a href="/Nexora/" class="btn btn--primary">← Ir al Hub NEXORA Suite</a>
+                <a href="/Nexora/sva_online/" class="btn btn--secondary">Abrir SVA ERP &amp; POS</a>
             </div>
         <?php endif; ?>
     </div>

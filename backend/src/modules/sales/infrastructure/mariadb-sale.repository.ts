@@ -4,8 +4,13 @@ import path from 'node:path';
 import type { PoolConnection } from 'mariadb';
 import type { PaginatedData } from '../../../shared/contracts/api-response.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/domain/app-error.js';
+import { parseAndValidateReceipt } from '../../../shared/domain/receipt-validation.js';
+import { generateOrderTrackingToken } from '../../../shared/domain/tracking-token.js';
+import { env } from '../../../shared/infrastructure/config/env.js';
 import { dbPool, withTransaction } from '../../../shared/infrastructure/database/pool.js';
+import { dispatchStoreNotification } from '../../../shared/infrastructure/notifications/notification.service.js';
 import {
+  assertValidOrderStatusTransition,
   type CreatedOrderSummary,
   type CreateOrderInTxInput,
   type CrmSaleDetail,
@@ -101,6 +106,11 @@ export class MariaDbSaleRepository implements SaleRepositoryPort {
     let subtotal = 0;
     const sortedProductIds = [...aggregated.keys()].sort((a, b) => a - b);
 
+    const depositos = (await conn.query(
+      `SELECT id FROM depositos WHERE es_principal = 1 AND estado = 'activo' LIMIT 1`,
+    )) as { id: number }[];
+    const depositoId = env.DEFAULT_DEPOSITO_ID ?? Number(depositos[0]?.id ?? 1);
+
     for (const productId of sortedProductIds) {
       const qty = aggregated.get(productId)!;
       const rows = (await conn.query(
@@ -123,6 +133,11 @@ export class MariaDbSaleRepository implements SaleRepositoryPort {
       if (!prod || prod.estado !== 'activo') {
         throw new NotFoundError(`Producto ${productId} no disponible`);
       }
+
+      await conn.query(
+        `SELECT id, stock_actual FROM productos_depositos WHERE producto_id = ? AND deposito_id = ? LIMIT 1 FOR UPDATE`,
+        [productId, depositoId],
+      );
 
       const stockBefore = Number(prod.stock_actual);
       if (stockBefore < qty) {
@@ -150,46 +165,57 @@ export class MariaDbSaleRepository implements SaleRepositoryPort {
 
     const discount = Math.min(Number(input.discount_amount.toFixed(2)), subtotal);
     const taxAmount = 0;
-    const totalAmount = Number((subtotal - discount + taxAmount).toFixed(2));
 
-    // Obtener tasa BCV y Binance activas desde configuración
+    // Obtener tasa BCV, Binance y reglas de envío desde configuración SVA
     const configRows = (await conn.query(
-      `SELECT clave, valor FROM configuracion WHERE clave IN ('tasa_bcv', 'tasa_binance')`,
+      `SELECT clave, valor FROM configuracion WHERE clave IN (
+        'tasa_bcv', 'tasa_binance',
+        'tienda_free_shipping_threshold', 'tienda_free_shipping_enabled', 'tienda_delivery_fee_usd'
+      )`,
     )) as { clave: string; valor: string }[];
     let tasaBcv = 88.00;
     let tasaBinance = 95.00;
+    let freeShippingThreshold = 150;
+    let freeShippingEnabled = true;
+    let baseDeliveryFee = 0;
     for (const cr of configRows) {
       if (cr.clave === 'tasa_bcv') tasaBcv = Number(cr.valor) || 88.00;
       if (cr.clave === 'tasa_binance') tasaBinance = Number(cr.valor) || 95.00;
+      if (cr.clave === 'tienda_free_shipping_threshold') freeShippingThreshold = Number(cr.valor) || 150;
+      if (cr.clave === 'tienda_free_shipping_enabled') freeShippingEnabled = cr.valor !== '0' && cr.valor !== 'false';
+      if (cr.clave === 'tienda_delivery_fee_usd') baseDeliveryFee = Math.max(0, Number(cr.valor) || 0);
     }
+
+    const deliveryType = input.delivery_type ?? (input.shipping_address ? 'delivery' : 'retira_tienda');
+    const qualifiesFreeShipping =
+      deliveryType === 'retira_tienda' ||
+      (freeShippingEnabled && subtotal >= freeShippingThreshold);
+    const deliveryFee = qualifiesFreeShipping ? 0 : baseDeliveryFee;
+    const totalAmount = Number((subtotal - discount + taxAmount + deliveryFee).toFixed(2));
 
     const orderNumber = this.generateOrderNumber();
     const codigoEntrega = Math.floor(100000 + Math.random() * 900000).toString();
     const customerPhone = input.customer?.phone ?? '';
     const shippingAddress = input.shipping_address ?? input.customer?.shipping_address ?? 'Retiro en mostrador';
+    const notesWithAgency = input.shipping_agency
+      ? `[Agencia: ${input.shipping_agency}] ${input.notes ?? ''}`.trim()
+      : (input.notes ?? null);
 
     let comprobantePath: string | null = null;
-    let referenciaPago: string | null = null;
+    let referenciaPago: string | null = input.payment_reference?.trim() || null;
 
     if (input.payment_receipt_data) {
-      if (input.payment_receipt_data.startsWith('data:image/')) {
-        try {
-          const match = input.payment_receipt_data.match(/^data:image\/([a-zA-Z0-9]+);base64,(.+)$/);
-          if (match && match[1] && match[2]) {
-            const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
-            const buffer = Buffer.from(match[2], 'base64');
-            const fileName = `pago_${orderNumber}.${ext}`;
-            const dir = '/var/www/nexora/sva_online/uploads/comprobantes';
-            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-            fs.writeFileSync(path.join(dir, fileName), buffer);
-            comprobantePath = `uploads/comprobantes/${fileName}`;
-            referenciaPago = `PAGO-WEB-${orderNumber}`;
-          }
-        } catch (e) {
-          console.error('Error saving payment receipt to disk:', e);
-        }
-      } else {
-        referenciaPago = input.payment_receipt_data.slice(0, 100);
+      const parsed = parseAndValidateReceipt(input.payment_receipt_data);
+      const uploadsRoot = env.UPLOADS_DIR
+        ? path.resolve(env.UPLOADS_DIR)
+        : path.resolve(process.cwd(), 'uploads');
+      const dir = path.join(uploadsRoot, 'comprobantes');
+      fs.mkdirSync(dir, { recursive: true });
+      const fileName = `pago_${orderNumber}.${parsed.ext}`;
+      fs.writeFileSync(path.join(dir, fileName), parsed.buffer);
+      comprobantePath = `/media/uploads/comprobantes/${fileName}`;
+      if (!referenciaPago) {
+        referenciaPago = `PAGO-WEB-${orderNumber}`;
       }
     }
 
@@ -198,22 +224,24 @@ export class MariaDbSaleRepository implements SaleRepositoryPort {
         (nro_pedido, cliente_id, usuario_id, tipo_entrega, direccion_delivery,
          telefono_contacto, forma_pago, referencia_pago, comprobante_pago, subtotal_usd, delivery_usd,
          total_usd, tasa_bcv_dia, tasa_binance_dia, estado, codigo_entrega, notas)
-       VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 0.00, ?, ?, ?, 'pendiente_verificacion', ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente_verificacion', ?, ?)`,
       [
         orderNumber,
         customerId,
-        shippingAddress ? 'delivery' : 'retira_tienda',
+        input.assigned_user_id ?? 1,
+        deliveryType,
         shippingAddress,
         customerPhone,
         input.payment_method,
         referenciaPago,
         comprobantePath,
         subtotal,
+        deliveryFee,
         totalAmount,
         tasaBcv,
         tasaBinance,
         codigoEntrega,
-        input.notes ?? null,
+        notesWithAgency,
       ],
     )) as { insertId: number };
 
@@ -234,17 +262,41 @@ export class MariaDbSaleRepository implements SaleRepositoryPort {
       ]);
 
       await conn.query(
-        `UPDATE productos_depositos SET stock_actual = ? WHERE producto_id = ? AND deposito_id = 1`,
-        [stockAfter, line.product_id],
+        `UPDATE productos_depositos SET stock_actual = ? WHERE producto_id = ? AND deposito_id = ?`,
+        [stockAfter, line.product_id, depositoId],
       );
 
       await conn.query(
         `INSERT INTO inventario_movimientos
-          (producto_id, deposito_id, tipo, cantidad, motivo, usuario_id)
-         VALUES (?, 1, 'descargo', ?, ?, 1)`,
-        [line.product_id, line.quantity, `Venta Web Tienda Online ${orderNumber}`],
+          (producto_id, deposito_id, tipo, cantidad, stock_anterior, stock_resultante, stock_global_resultante, motivo, origen_modulo, referencia_tipo, referencia_id, referencia_codigo, usuario_id)
+         VALUES (?, ?, 'descargo', ?, ?, ?, ?, ?, 'tienda_online', 'pedido', ?, ?, ?)`,
+        [
+          line.product_id,
+          depositoId,
+          line.quantity,
+          line.stock_before,
+          stockAfter,
+          stockAfter,
+          `Venta Web Tienda Online ${orderNumber}`,
+          orderId,
+          orderNumber,
+          input.assigned_user_id ?? 1,
+        ],
       );
     }
+
+    const trackingToken = generateOrderTrackingToken(orderNumber, customerId, codigoEntrega);
+    void dispatchStoreNotification({
+      event_type: 'order_created',
+      order_id: orderId,
+      order_number: orderNumber,
+      recipient_email: input.customer?.email ?? null,
+      payload: {
+        total_amount: totalAmount,
+        payment_method: input.payment_method,
+        delivery_type: deliveryType,
+      },
+    });
 
     return {
       order_id: orderId,
@@ -252,9 +304,12 @@ export class MariaDbSaleRepository implements SaleRepositoryPort {
       order_status: 'pendiente',
       subtotal,
       tax_amount: taxAmount,
+      delivery_fee: deliveryFee,
+      shipping_agency: input.shipping_agency ?? null,
       discount_amount: discount,
       total_amount: totalAmount,
       currency: 'USD',
+      tracking_token: trackingToken,
       created_at: new Date().toISOString(),
     };
   }
@@ -369,13 +424,83 @@ export class MariaDbSaleRepository implements SaleRepositoryPort {
   async updateOrderStatus(
     orderId: number,
     nextStatus: OrderStatus,
-    _actorUserId: number,
+    actorUserId: number,
   ): Promise<CrmSaleDetail> {
-    const svaEstado = mapStatusToSvaEstado(nextStatus);
-    await dbPool.query(`UPDATE pedidos SET estado = ? WHERE id = ?`, [svaEstado, orderId]);
+    await withTransaction(async (conn) => {
+      const orderRows = (await conn.query(
+        `SELECT id, nro_pedido, estado FROM pedidos WHERE id = ? LIMIT 1 FOR UPDATE`,
+        [orderId],
+      )) as { id: number; nro_pedido: string; estado: string }[];
+      const order = orderRows[0];
+      if (!order) {
+        throw new NotFoundError(`Pedido ${orderId} no encontrado`);
+      }
+
+      const currentStatus = mapSvaEstadoToStatus(order.estado);
+      assertValidOrderStatusTransition(currentStatus, nextStatus);
+
+      const svaEstado = mapStatusToSvaEstado(nextStatus);
+      await conn.query(`UPDATE pedidos SET estado = ?, updated_at = NOW() WHERE id = ?`, [
+        svaEstado,
+        orderId,
+      ]);
+
+      if (nextStatus === 'cancelado') {
+        const depositos = (await conn.query(
+          `SELECT id FROM depositos WHERE es_principal = 1 AND estado = 'activo' LIMIT 1`,
+        )) as { id: number }[];
+        const depositoId = env.DEFAULT_DEPOSITO_ID ?? Number(depositos[0]?.id ?? 1);
+
+        const details = (await conn.query(
+          `SELECT producto_id, cantidad FROM pedidos_detalles WHERE pedido_id = ? ORDER BY producto_id ASC`,
+          [orderId],
+        )) as { producto_id: number; cantidad: number }[];
+
+        for (const item of details) {
+          const prodRows = (await conn.query(
+            `SELECT stock_actual FROM productos WHERE id = ? LIMIT 1 FOR UPDATE`,
+            [item.producto_id],
+          )) as { stock_actual: number }[];
+          const stockBefore = Number(prodRows[0]?.stock_actual ?? 0);
+          const stockAfter = stockBefore + Number(item.cantidad);
+
+          await conn.query(`UPDATE productos SET stock_actual = ? WHERE id = ?`, [
+            stockAfter,
+            item.producto_id,
+          ]);
+          await conn.query(
+            `UPDATE productos_depositos SET stock_actual = stock_actual + ? WHERE producto_id = ? AND deposito_id = ?`,
+            [item.cantidad, item.producto_id, depositoId],
+          );
+          await conn.query(
+            `INSERT INTO inventario_movimientos
+              (producto_id, deposito_id, tipo, cantidad, stock_anterior, stock_resultante, stock_global_resultante, motivo, origen_modulo, referencia_tipo, referencia_id, referencia_codigo, usuario_id)
+             VALUES (?, ?, 'cargo', ?, ?, ?, ?, ?, 'tienda_online', 'pedido_cancelado', ?, ?, ?)`,
+            [
+              item.producto_id,
+              depositoId,
+              item.cantidad,
+              stockBefore,
+              stockAfter,
+              stockAfter,
+              `Devolución por cancelación de pedido ${order.nro_pedido}`,
+              orderId,
+              order.nro_pedido,
+              actorUserId,
+            ],
+          );
+        }
+      }
+    });
 
     const updated = await this.findSaleById(orderId);
     if (!updated) throw new Error('Invariant broken: pedido actualizado no encontrado');
+    void dispatchStoreNotification({
+      event_type: 'order_status_changed',
+      order_id: orderId,
+      order_number: updated.order_number,
+      payload: { order_status: nextStatus, actor_user_id: actorUserId },
+    });
     return updated;
   }
 
@@ -426,6 +551,16 @@ export class MariaDbSaleRepository implements SaleRepositoryPort {
     conn: PoolConnection,
     input: CreateOrderInTxInput,
   ): Promise<number> {
+    if (input.authenticated_user_id) {
+      const userRows = (await conn.query(
+        `SELECT cliente_id FROM usuarios WHERE id = ? LIMIT 1`,
+        [input.authenticated_user_id],
+      )) as { cliente_id: number | null }[];
+      if (userRows[0]?.cliente_id) {
+        return Number(userRows[0].cliente_id);
+      }
+    }
+
     if (input.customer_id) {
       const existing = (await conn.query(
         `SELECT id FROM clientes WHERE id = ? LIMIT 1`,
@@ -438,9 +573,7 @@ export class MariaDbSaleRepository implements SaleRepositoryPort {
       throw new ValidationError('Debe indicar customer_id o los datos del cliente');
     }
 
-    const docId = input.customer.document_id || 'V-00000000';
     const email = input.customer.email ? input.customer.email.toLowerCase() : null;
-
     if (email) {
       const byEmail = (await conn.query(
         `SELECT id FROM clientes WHERE email = ? LIMIT 1`,
@@ -449,20 +582,19 @@ export class MariaDbSaleRepository implements SaleRepositoryPort {
       if (byEmail[0]) return Number(byEmail[0].id);
     }
 
-    const byDoc = (await conn.query(
-      `SELECT id FROM clientes WHERE cedula_rif = ? LIMIT 1`,
-      [docId],
-    )) as { id: number }[];
-    if (byDoc[0]) return Number(byDoc[0].id);
+    const docId =
+      input.customer.document_id?.trim() ||
+      `WEB-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
 
     const inserted = (await conn.query(
       `INSERT INTO clientes
-        (cedula_rif, nombre, direccion, telefono, email)
-       VALUES (?, ?, ?, ?, ?)`,
+        (cedula_rif, nombre, direccion, telefono, whatsapp, email)
+       VALUES (?, ?, ?, ?, ?, ?)`,
       [
         docId,
         input.customer.full_name,
         input.customer.shipping_address,
+        input.customer.phone,
         input.customer.phone,
         email,
       ],

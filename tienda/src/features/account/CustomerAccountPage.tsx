@@ -17,7 +17,10 @@ interface CustomerOrderSummary {
 }
 
 export function CustomerAccountPage() {
-  const { user, accessToken, booting, login, register, logout } = useCustomerAuth();
+  const { user, accessToken, booting, login, register, logout, updateProfile, authFetch } = useCustomerAuth();
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [profBusy, setProfBusy] = useState(false);
+  const [profMsg, setProfMsg] = useState<string | null>(null);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -47,14 +50,16 @@ export function CustomerAccountPage() {
   useEffect(() => {
     if (!accessToken) {
       setOrders([]);
+      setOrdersError(null);
       return;
     }
     setOrdersLoading(true);
-    storeApi
-      .myOrders(accessToken)
+    setOrdersError(null);
+    authFetch((token) => storeApi.myOrders(token))
       .then(setOrders)
-      .catch(() => setOrders([]))
+      .catch((err) => setOrdersError(err instanceof Error ? err.message : 'No se pudieron cargar tus pedidos'))
       .finally(() => setOrdersLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessToken]);
 
   const handleAuth = async (e: FormEvent) => {

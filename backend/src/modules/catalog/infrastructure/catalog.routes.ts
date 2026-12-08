@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { okResponse } from '../../../shared/contracts/api-response.js';
 import {
   requireRoles,
+  safeUrlSchema,
   validateBody,
   validateParams,
   validateQuery,
@@ -20,6 +21,8 @@ const storeCategoriesQuery = z.object({
 
 const storeProductsQuery = z.object({
   q: z.string().trim().max(120).optional(),
+  brand: z.string().trim().max(100).optional(),
+  vehicle: z.string().trim().max(120).optional(),
   category_slug: z.string().trim().max(140).optional(),
   store_slug: z.string().trim().max(160).optional(),
   product_line: productLineEnum.optional(),
@@ -112,6 +115,14 @@ const updateProductSchema = z.object(baseProductFields);
 
 const idParam = (key: string) => z.object({ [key]: z.coerce.number().int().positive() });
 
+const slugParamSchema = z.object({
+  slug: z.string().trim().min(1).max(200),
+});
+
+const validateCartSchema = z.object({
+  product_ids: z.array(z.coerce.number().int().positive()).min(1).max(50),
+});
+
 export function createStoreCatalogRouter(catalogService: CatalogService): Router {
   const router = Router();
 
@@ -146,7 +157,16 @@ export function createStoreCatalogRouter(catalogService: CatalogService): Router
     }
   });
 
-  router.get('/products/:slug', async (req, res, next) => {
+  router.post('/cart/validate', validateBody(validateCartSchema), async (req, res, next) => {
+    try {
+      const items = await catalogService.validateCartProducts(req.body.product_ids);
+      res.status(200).json(okResponse({ items }, 'Carrito validado'));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/products/:slug', validateParams(slugParamSchema), async (req, res, next) => {
     try {
       const slug = String(req.params.slug ?? '').trim();
       const product = await catalogService.getStoreProductBySlug(slug);

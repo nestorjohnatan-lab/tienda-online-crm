@@ -1,25 +1,33 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { Search, ShoppingCart } from 'lucide-react';
+import { Search, ShoppingCart, WifiOff } from 'lucide-react';
 import { NexoraLogo } from '../shared/ui/atoms/NexoraLogo';
 import { CartDrawer } from '../shared/ui/organisms/CartDrawer';
 import { useCart } from '../shared/cart/CartContext';
-import { HomePage } from '../features/home/HomePage';
-import { CatalogPage } from '../features/catalog/CatalogPage';
-import { CategoriesPage } from '../features/categories/CategoriesPage';
-import { CartPage } from '../features/cart-checkout/CartPage';
-import { CheckoutPage } from '../features/cart-checkout/CheckoutPage';
-import { ProductDetailPage } from '../features/product-detail/ProductDetailPage';
-import { StoreProfilePage } from '../features/stores/StoreProfilePage';
-import { CreateStorePage } from '../features/stores/CreateStorePage';
-import { OrderTrackingPage } from '../features/orders/OrderTrackingPage';
-import { CustomerAccountPage } from '../features/account/CustomerAccountPage';
 import { CustomerAuthProvider } from '../shared/auth/CustomerAuthContext';
+import { StoreSettingsProvider, useStoreSettings } from '../shared/settings/StoreSettingsContext';
+
+const HomePage = lazy(() => import('../features/home/HomePage').then((m) => ({ default: m.HomePage })));
+const CatalogPage = lazy(() => import('../features/catalog/CatalogPage').then((m) => ({ default: m.CatalogPage })));
+const CategoriesPage = lazy(() => import('../features/categories/CategoriesPage').then((m) => ({ default: m.CategoriesPage })));
+const CartPage = lazy(() => import('../features/cart-checkout/CartPage').then((m) => ({ default: m.CartPage })));
+const CheckoutPage = lazy(() => import('../features/cart-checkout/CheckoutPage').then((m) => ({ default: m.CheckoutPage })));
+const ProductDetailPage = lazy(() => import('../features/product-detail/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage })));
+const StoreProfilePage = lazy(() => import('../features/stores/StoreProfilePage').then((m) => ({ default: m.StoreProfilePage })));
+const CreateStorePage = lazy(() => import('../features/stores/CreateStorePage').then((m) => ({ default: m.CreateStorePage })));
+const OrderTrackingPage = lazy(() => import('../features/orders/OrderTrackingPage').then((m) => ({ default: m.OrderTrackingPage })));
+const CustomerAccountPage = lazy(() => import('../features/account/CustomerAccountPage').then((m) => ({ default: m.CustomerAccountPage })));
 
 function Header() {
   const { count, setOpen } = useCart();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchTerm, setSearchTerm] = useState('');
+
+  useEffect(() => {
+    const q = new URLSearchParams(location.search).get('q') ?? '';
+    setSearchTerm(q);
+  }, [location.search]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,38 +108,65 @@ function ScrollTop() {
   return null;
 }
 
+function OfflineBanner() {
+  const { isFallback, loading } = useStoreSettings();
+  if (loading || !isFallback) return null;
+  return (
+    <div className="offline-banner" role="status">
+      <div className="container offline-banner__inner">
+        <WifiOff size={15} />
+        <span>Modo sin conexión: mostrando catálogo de respaldo. Algunas acciones en vivo pueden no estar disponibles.</span>
+      </div>
+    </div>
+  );
+}
+
 export function App() {
   return (
-    <CustomerAuthProvider>
-      <ScrollTop />
-      <Header />
-      <main>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/catalogo" element={<CatalogPage />} />
-          <Route path="/producto/:slug" element={<ProductDetailPage />} />
-          <Route path="/tienda/:slug" element={<StoreProfilePage />} />
-          <Route path="/vender" element={<CreateStorePage />} />
-          <Route path="/mis-compras" element={<OrderTrackingPage />} />
-          <Route path="/mi-cuenta" element={<CustomerAccountPage />} />
-          <Route path="/categorias" element={<CategoriesPage />} />
-          <Route path="/carrito" element={<CartPage />} />
-          <Route path="/checkout" element={<CheckoutPage />} />
-          <Route
-            path="*"
-            element={
-              <section className="section section--dark section--page">
+    <StoreSettingsProvider>
+      <CustomerAuthProvider>
+        <ScrollTop />
+        <Header />
+        <OfflineBanner />
+        <main>
+          <Suspense
+            fallback={
+              <section className="section section--page">
                 <div className="container">
-                  <h1 className="page-title">Página no encontrada</h1>
-                  <Link to="/" className="link-arrow link-arrow--dark">Volver al inicio →</Link>
+                  <div className="skeleton-line" style={{ width: '40%', height: 28 }} />
+                  <div className="skeleton-card" style={{ marginTop: 16, height: 240 }} />
                 </div>
               </section>
             }
-          />
-        </Routes>
-      </main>
-      <Footer />
-      <CartDrawer />
-    </CustomerAuthProvider>
+          >
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/catalogo" element={<CatalogPage />} />
+              <Route path="/producto/:slug" element={<ProductDetailPage />} />
+              <Route path="/tienda/:slug" element={<StoreProfilePage />} />
+              <Route path="/vender" element={<CreateStorePage />} />
+              <Route path="/mis-compras" element={<OrderTrackingPage />} />
+              <Route path="/mi-cuenta" element={<CustomerAccountPage />} />
+              <Route path="/categorias" element={<CategoriesPage />} />
+              <Route path="/carrito" element={<CartPage />} />
+              <Route path="/checkout" element={<CheckoutPage />} />
+              <Route
+                path="*"
+                element={
+                  <section className="section section--dark section--page">
+                    <div className="container">
+                      <h1 className="page-title">Página no encontrada</h1>
+                      <Link to="/" className="link-arrow link-arrow--dark">Volver al inicio →</Link>
+                    </div>
+                  </section>
+                }
+              />
+            </Routes>
+          </Suspense>
+        </main>
+        <Footer />
+        <CartDrawer />
+      </CustomerAuthProvider>
+    </StoreSettingsProvider>
   );
 }

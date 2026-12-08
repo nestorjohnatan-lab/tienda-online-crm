@@ -79,7 +79,7 @@ export interface MarketplaceRepositoryPort {
   findUserEmailExists(email: string): Promise<boolean>;
   findStoreSlugExists(slug: string): Promise<boolean>;
   registerStoreOwner(input: RegisterStoreTxInput): Promise<{
-    user: { user_id: number; full_name: string; email: string; role: 'admin'; store_id: number };
+    user: { user_id: number; full_name: string; email: string; role: 'admin' | 'vendedor'; store_id: number };
     store: StoreSummary;
   }>;
   updateStore(
@@ -136,6 +136,8 @@ export interface MarketplaceRepositoryPort {
   verifyBuyerOrderAccess(
     orderNumber: string,
     contact: string,
+    trackingToken?: string,
+    authUserId?: number,
   ): Promise<{ order_id: number; store_id: number; customer_name: string } | null>;
   verifySellerOrderAccess(orderId: number, storeId: number | null): Promise<{ order_id: number; store_id: number } | null>;
   listOrderMessages(orderId: number): Promise<OrderMessageRecord[]>;
@@ -156,6 +158,7 @@ export interface MarketplaceRepositoryPort {
       total_amount: number;
       currency: string;
       store_name: string;
+      tracking_token?: string;
       created_at: string;
       items: Array<{ product_id: number; product_name: string; quantity: number }>;
     }>

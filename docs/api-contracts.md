@@ -114,8 +114,12 @@
 - **Códigos:** `200`, `401`.
 
 ### `GET /api/v1/auth/me`
-- Devuelve el perfil del usuario autenticado (`user_id`, `full_name`, `email`, `role`).
+- Devuelve el perfil actualizado del usuario autenticado (`user_id`, `full_name`, `email`, `role`, `store_id`, `phone`, `shipping_address`, `city`, `document_id`).
 - **Códigos:** `200`, `401`.
+
+### `PATCH /api/v1/auth/me`
+- Actualiza el perfil del cliente autenticado (`full_name`, `phone`, `document_id`, `shipping_address`, `city`).
+- **Códigos:** `200`, `400`, `401`.
 
 ---
 
@@ -288,6 +292,15 @@
   ```
 - **Códigos:** `201`, `400`, `409` (stock insuficiente), `422`.
 
+### `POST /api/v1/store/cart/validate`
+- Revalida precios y stock vigentes en SVA para una lista de `product_ids` (`{ product_ids: number[] }`, máx. 50).
+- **Response `200`:** `{ items: [{ product_id, price, stock_quantity, in_stock, is_active }] }`.
+
+### `POST /api/v1/store/orders/:order_number/messages/lookup`
+- Consulta segura de mensajes/seguimiento de pedido sin exponer PII en query string.
+- Acepta `Authorization: Bearer <token>` (dueño del pedido) o body `{ tracking_token?, contact? }`.
+- **Códigos:** `200`, `400`, `403`, `404`, `429`.
+
 ---
 
 ## 5. Endpoints Administrativos del CRM (`/api/v1/crm`)
@@ -427,7 +440,9 @@ Los endpoints `GET /api/v1/crm/products`, `POST /api/v1/crm/products` y `PUT /ap
   - `transferencia`: `{ enabled, bank, account_number, account_type, document_id, holder_name }`
   - `zelle`: `{ enabled, email, holder_name }`
   - `binance`: `{ enabled, pay_id, email, holder_name }`
-- `POST /api/v1/store/orders` acepta `payment_method` en `efectivo | transferencia | tarjeta | pago_movil | zelle | binance | otro` y el campo opcional `payment_receipt_data` (Data URL de imagen de captura de pago, máx. 2 MB).
+- `POST /api/v1/store/orders` acepta `payment_method` en `efectivo | transferencia | tarjeta | pago_movil | zelle | binance | otro`, `delivery_type` (`delivery | retira_tienda`), `shipping_agency`, `payment_reference` y `payment_receipt_data` (Data URL JPEG/PNG/WebP, máx. 2.5 MB). Para métodos digitales exige `payment_receipt_data` o `payment_reference`. Devuelve `tracking_token`, `delivery_fee` y `shipping_agency`.
+- `GET /api/v1/store/products` soporta filtros `brand`, `vehicle`, `store_slug`, `product_line`, `featured`, `in_stock`, `min_price`, `max_price` y ordenamientos reales; `GET /api/v1/store/products/:slug` incluye `related_products[]`.
+- `GET /api/v1/store/settings` incluye `whatsapp_phone`, `shipping_agencies[]` y estado activo real de `metodos_pago`.
 - `GET /api/v1/crm/sales/:order_id` devuelve `payment_receipt_data` para revisión en el CRM.
 
 ---

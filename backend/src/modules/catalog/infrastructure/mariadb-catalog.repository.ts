@@ -2,6 +2,7 @@ import type { PaginatedData } from '../../../shared/contracts/api-response.js';
 import { dbPool, withTransaction } from '../../../shared/infrastructure/database/pool.js';
 import { computePopularityScore, normalizeSearchTerm } from '../domain/popularity-score.js';
 import type {
+  CartValidationItem,
   CatalogRepositoryPort,
   CategoryEntity,
   CreateProductInput,
@@ -80,19 +81,17 @@ interface SvaProductRow {
   stock_actual: number;
   stock_minimo: number;
   estado: string;
+  sold_count?: number;
   created_at: Date;
 }
 
-const POPULARITY_SQL =
-  '((COALESCE(sales_agg.sold_count, 0) * 3.0 + COALESCE(p.search_count, 0) * 1.2 + p.rating_average * LN(1 + p.rating_count) * 0.8 + (CASE WHEN p.is_featured = 1 THEN 5 ELSE 0 END)) * (CASE WHEN p.stock_quantity > 0 THEN 1 ELSE 0.35 END))';
-
-const SALES_AGG_JOIN = `LEFT JOIN (
-  SELECT oi.product_id, COALESCE(SUM(oi.quantity), 0) AS sold_count
-    FROM order_items oi
-    INNER JOIN orders o ON o.order_id = oi.order_id
-   WHERE o.order_status <> 'cancelado'
-   GROUP BY oi.product_id
-) sales_agg ON sales_agg.product_id = p.product_id`;
+const SVA_SALES_AGG_JOIN = `LEFT JOIN (
+  SELECT pd.producto_id, COALESCE(SUM(pd.cantidad), 0) AS sold_count
+    FROM pedidos_detalles pd
+    INNER JOIN pedidos pe ON pe.id = pd.pedido_id
+   WHERE pe.estado <> 'rechazado'
+   GROUP BY pd.producto_id
+) sales_agg ON sales_agg.producto_id = p.id`;
 
 export class MariaDbCatalogRepository implements CatalogRepositoryPort {
   async listStoreCategories(_featuredOnly?: boolean): Promise<readonly CategoryEntity[]> {
@@ -164,9 +163,38 @@ export class MariaDbCatalogRepository implements CatalogRepositoryPort {
     const params: unknown[] = [];
 
     if (query.q) {
-      conditions.push('(p.nombre LIKE ? OR p.codigo LIKE ? OR p.descripcion LIKE ? OR p.talla LIKE ?)');
+      conditions.push('(p.nombre LIKE ? OR p.codigo LIKE ? OR p.descripcion LIKE ? OR p.talla LIKE ? OR p.color LIKE ?)');
       const like = `%${query.q}%`;
-      params.push(like, like, like, like);
+      params.push(like, like, like, like, like);
+    }
+    if (query.brand) {
+      conditions.push('(p.color LIKE ? OR p.nombre LIKE ?)');
+      const brandLike = `%${query.brand}%`;
+      params.push(brandLike, brandLike);
+    }
+    if (query.vehicle) {
+      conditions.push('(p.talla LIKE ? OR p.descripcion LIKE ? OR p.nombre LIKE ?)');
+      const vehLike = `%${query.vehicle}%`;
+      params.push(vehLike, vehLike, vehLike);
+    }
+    if (query.store_slug && query.store_slug !== 'nexora-oficial') {
+      return {
+        items: [],
+        pagination: {
+          page: query.page,
+          page_size: query.page_size,
+          total_items: 0,
+          total_pages: 1,
+        },
+      };
+    }
+    if (query.product_line === 'variados_vehiculos') {
+      conditions.push("(LOWER(c.nombre) LIKE '%accesorio%' OR LOWER(c.nombre) LIKE '%iluminaci%' OR LOWER(c.nombre) LIKE '%cuidado%' OR LOWER(c.nombre) LIKE '%led%' OR LOWER(c.nombre) LIKE '%perifer%')");
+    } else if (query.product_line === 'refrigeracion_vehicular') {
+      conditions.push("NOT (LOWER(c.nombre) LIKE '%accesorio%' OR LOWER(c.nombre) LIKE '%iluminaci%' OR LOWER(c.nombre) LIKE '%cuidado%' OR LOWER(c.nombre) LIKE '%led%')");
+    }
+    if (query.featured) {
+      conditions.push('p.stock_actual > 0');
     }
     if (query.category_slug) {
       const mappedName = CATEGORY_SLUG_MAP[query.category_slug];
@@ -193,13 +221,13 @@ export class MariaDbCatalogRepository implements CatalogRepositoryPort {
     const whereClause = conditions.join(' AND ');
     const orderByMap: Record<StoreProductQuery['sort'], string> = {
       featured: 'p.stock_actual DESC, p.id DESC',
-      popular: 'p.stock_actual DESC, p.id DESC',
-      bestsellers: 'p.stock_actual DESC, p.id DESC',
+      popular: '(COALESCE(sales_agg.sold_count, 0) * 3 + (CASE WHEN p.stock_actual > 0 THEN 10 ELSE 0 END)) DESC, p.id DESC',
+      bestsellers: 'COALESCE(sales_agg.sold_count, 0) DESC, p.stock_actual DESC, p.id DESC',
       most_searched: 'p.stock_actual DESC, p.id DESC',
       price_asc: 'p.precio_usd ASC',
       price_desc: 'p.precio_usd DESC',
       newest: 'p.id DESC',
-      rating_desc: 'p.stock_actual DESC',
+      rating_desc: 'COALESCE(sales_agg.sold_count, 0) DESC, p.stock_actual DESC',
     };
     const orderBy = orderByMap[query.sort] || 'p.id DESC';
     const offset = (query.page - 1) * query.page_size;
@@ -214,9 +242,10 @@ export class MariaDbCatalogRepository implements CatalogRepositoryPort {
     const totalItems = Number(countRows[0]?.total ?? 0);
 
     const rows = (await dbPool.query(
-      `SELECT p.*, c.nombre AS categoria_nombre
+      `SELECT p.*, c.nombre AS categoria_nombre, COALESCE(sales_agg.sold_count, 0) AS sold_count
          FROM productos p
          INNER JOIN categorias c ON c.id = p.categoria_id
+         ${SVA_SALES_AGG_JOIN}
         WHERE ${whereClause}
         ORDER BY ${orderBy}
         LIMIT ? OFFSET ?`,
@@ -245,9 +274,15 @@ export class MariaDbCatalogRepository implements CatalogRepositoryPort {
   async listTrendingSearches(limit: number): Promise<readonly TrendingSearchTerm[]> {
     try {
       const rows = (await dbPool.query(
-        `SELECT term, search_count
-           FROM product_search_terms
-          ORDER BY search_count DESC, last_searched_at DESC
+        `SELECT entidad_id AS term, COUNT(*) AS search_count
+           FROM sistema_registros
+          WHERE modulo = 'tienda_catalog'
+            AND accion = 'search'
+            AND entidad_id IS NOT NULL
+            AND entidad_id <> ''
+            AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+          GROUP BY entidad_id
+          ORDER BY search_count DESC, MAX(created_at) DESC
           LIMIT ?`,
         [limit],
       )) as { term: string; search_count: number }[];
@@ -260,25 +295,43 @@ export class MariaDbCatalogRepository implements CatalogRepositoryPort {
     }
   }
 
-  private async recordSearchSignals(term: string, productIds: readonly number[]): Promise<void> {
+  async validateCartProducts(productIds: readonly number[]): Promise<readonly CartValidationItem[]> {
+    if (productIds.length === 0) return [];
+    const placeholders = productIds.map(() => '?').join(', ');
+    const rows = (await dbPool.query(
+      `SELECT id, precio_usd, stock_actual, estado
+         FROM productos
+        WHERE id IN (${placeholders})`,
+      [...productIds],
+    )) as { id: number; precio_usd: number; stock_actual: number; estado: string }[];
+
+    return rows.map((r) => {
+      const stock = Number(r.stock_actual);
+      const isActive = r.estado === 'activo';
+      return {
+        product_id: Number(r.id),
+        price: Number(r.precio_usd),
+        stock_quantity: stock,
+        in_stock: isActive && stock > 0,
+        is_active: isActive,
+      };
+    });
+  }
+
+  private async recordSearchSignals(term: string, _productIds: readonly number[]): Promise<void> {
     try {
       await dbPool.query(
-        `INSERT INTO product_search_terms (term, search_count)
-         VALUES (?, 1)
-         ON DUPLICATE KEY UPDATE search_count = search_count + 1, last_searched_at = CURRENT_TIMESTAMP`,
-        [term],
+        `INSERT INTO sistema_registros
+          (request_id, usuario_id, usuario_nombre, usuario_rol, canal,
+           modulo, accion, severidad, estado_resultado, descripcion, entidad_tipo, entidad_id,
+           metodo_http, ruta, codigo_http, duracion_ms)
+         VALUES (?, NULL, 'Visitante', 'invitado', 'api',
+                 'tienda_catalog', 'search', 'info', 'exito', ?, 'search_term', ?,
+                 'GET', '/api/v1/store/products', 200, 0)`,
+        [`srch-${Date.now()}`, `Búsqueda en catálogo: ${term}`, term.slice(0, 80)],
       );
-      if (productIds.length > 0) {
-        const placeholders = productIds.map(() => '?').join(', ');
-        await dbPool.query(
-          `UPDATE products
-              SET search_count = search_count + 1
-            WHERE product_id IN (${placeholders}) AND deleted_at IS NULL`,
-          [...productIds],
-        );
-      }
     } catch {
-      // Telemetría de búsqueda: no bloquea la respuesta del catálogo si la migración aún no se aplicó
+      // Telemetría de búsqueda no bloqueante
     }
   }
 
@@ -299,6 +352,17 @@ export class MariaDbCatalogRepository implements CatalogRepositoryPort {
     const summary = this.mapStoreSummary(row);
     const imageUrl = summary.thumbnail_url ?? '/media/products/compresor-ac.jpg';
 
+    const relatedRows = (await dbPool.query(
+      `SELECT p.*, c.nombre AS categoria_nombre, COALESCE(sales_agg.sold_count, 0) AS sold_count
+         FROM productos p
+         INNER JOIN categorias c ON c.id = p.categoria_id
+         ${SVA_SALES_AGG_JOIN}
+        WHERE p.categoria_id = ? AND p.id <> ? AND p.estado = 'activo'
+        ORDER BY p.stock_actual DESC, p.id DESC
+        LIMIT 4`,
+      [row.categoria_id, row.id],
+    )) as SvaProductRow[];
+
     return {
       ...summary,
       short_description: row.descripcion ?? row.nombre,
@@ -308,6 +372,7 @@ export class MariaDbCatalogRepository implements CatalogRepositoryPort {
         marca: row.color ?? 'OEM',
         garantia: 'Garantía certificada de fábrica',
       },
+      related_products: relatedRows.map((r) => this.mapStoreSummary(r)),
       store: {
         store_id: 1,
         name: 'NEXORA Oficial',
@@ -550,6 +615,7 @@ export class MariaDbCatalogRepository implements CatalogRepositoryPort {
     const stock = Number(r.stock_actual);
     const catName = r.categoria_nombre ?? 'General';
     const inStock = stock > 0;
+    const soldCount = Number(r.sold_count ?? 0);
     return {
       product_id: Number(r.id),
       store_id: 1,
@@ -569,18 +635,18 @@ export class MariaDbCatalogRepository implements CatalogRepositoryPort {
       currency: 'USD',
       stock_quantity: stock,
       in_stock: inStock,
-      rating_average: 4.9,
-      rating_count: 24,
+      rating_average: 0,
+      rating_count: 0,
       thumbnail_url: r.imagen,
-      is_featured: true,
-      sold_count: 0,
+      is_featured: inStock && soldCount > 0,
+      sold_count: soldCount,
       search_count: 0,
       popularity_score: computePopularityScore({
-        soldCount: 0,
+        soldCount,
         searchCount: 0,
-        ratingAverage: 4.9,
-        ratingCount: 24,
-        isFeatured: true,
+        ratingAverage: 0,
+        ratingCount: 0,
+        isFeatured: inStock && soldCount > 0,
         inStock,
       }),
     };

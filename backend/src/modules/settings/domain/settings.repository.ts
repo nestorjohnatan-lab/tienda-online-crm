@@ -62,6 +62,8 @@ export interface StoreSettingsEntity {
   readonly currency: string;
   readonly bcv_rate: number;
   readonly show_bs_prices: boolean;
+  readonly whatsapp_phone?: string;
+  readonly shipping_agencies?: readonly string[];
   readonly payment_accounts: PaymentAccountsConfig;
   readonly updated_at: string;
 }

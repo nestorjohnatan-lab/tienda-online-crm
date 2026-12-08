@@ -1307,3 +1307,88 @@ table td, table th, .tabular-nums { font-variant-numeric: tabular-nums; }
   padding: 0.75rem 1rem;
   margin-top: var(--space-2);
 }
+
+/* =========================================================
+   Mejoras UI/UX, Accesibilidad y Estados
+   ========================================================= */
+.muted { color: var(--color-text-muted); }
+
+.offline-banner {
+  background: rgba(245, 158, 11, 0.14);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fde68a;
+  font-size: 0.84rem;
+  padding: 8px 0;
+}
+.offline-banner__inner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.skeleton-line, .skeleton-card {
+  background: linear-gradient(90deg, rgba(255,255,255,0.06) 25%, rgba(255,255,255,0.12) 50%, rgba(255,255,255,0.06) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s infinite;
+  border-radius: var(--radius-md);
+}
+@keyframes skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.pdp-feedback.is-error {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.pdp-specs {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--color-border-dark);
+  font-size: 0.88rem;
+}
+.pdp-specs ul { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }
+.pdp-specs li { display: flex; justify-content: space-between; gap: 12px; }
+.pdp-qty { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; }
+.pdp-qty input {
+  width: 64px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-dark);
+  background: var(--color-surface-dark);
+  color: #fff;
+}
+.filter-input-sm {
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-dark);
+  background: var(--color-surface-dark);
+  color: #fff;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 639px) {
+  .header__search { display: flex; max-width: 155px; }
+  .header__search input { width: 100px; }
+}
+
+.hero__dots button {
+  position: relative;
+  min-width: 44px;
+  min-height: 44px;
+  background: transparent;
+}
+.hero__dots button::after {
+  content: '';
+  display: block;
+  width: 24px;
+  height: 4px;
+  margin: auto;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.35);
+}
+.hero__dots button.is-active::after { background: var(--color-accent-primary); }

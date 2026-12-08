@@ -60,8 +60,12 @@ export interface CreateOrderInTxInput {
   readonly payment_method: PaymentMethod;
   readonly discount_amount: number;
   readonly shipping_address: string | null;
+  readonly delivery_type?: 'delivery' | 'retira_tienda' | undefined;
+  readonly shipping_agency?: string | null | undefined;
   readonly notes: string | null;
+  readonly payment_reference?: string | null | undefined;
   readonly payment_receipt_data?: string | null | undefined;
+  readonly authenticated_user_id?: number | null | undefined;
   readonly assigned_user_id: number | null;
   readonly items: readonly OrderItemInput[];
 }
@@ -72,9 +76,12 @@ export interface CreatedOrderSummary {
   readonly order_status: OrderStatus;
   readonly subtotal: number;
   readonly tax_amount: number;
+  readonly delivery_fee?: number;
+  readonly shipping_agency?: string | null;
   readonly discount_amount: number;
   readonly total_amount: number;
   readonly currency: string;
+  readonly tracking_token?: string;
   readonly created_at: string;
 }
 

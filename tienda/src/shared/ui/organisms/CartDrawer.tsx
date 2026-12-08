@@ -1,4 +1,5 @@
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { CheckCircle2, Minus, Plus, ShoppingBag, Trash2, Truck, X } from 'lucide-react';
 import { useStoreSettings } from '../../api/client';
 import { useCart } from '../../cart/CartContext';
@@ -9,6 +10,45 @@ export function CartDrawer() {
   const { data: settings } = useStoreSettings();
   const navigate = useNavigate();
 
+  const panelRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    const prevFocused = document.activeElement as HTMLElement | null;
+    document.body.style.overflow = 'hidden';
+
+    const panel = panelRef.current;
+    const focusables = panel
+      ? Array.from(panel.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input, [tabindex]:not([tabindex="-1"])'))
+      : [];
+    focusables[0]?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        return;
+      }
+      if (e.key === 'Tab' && focusables.length > 0) {
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+      prevFocused?.focus();
+    };
+  }, [open, setOpen]);
+
   if (!open) return null;
 
   const remaining = Math.max(0, settings.free_shipping_threshold - selectedTotal);
@@ -17,7 +57,7 @@ export function CartDrawer() {
   return (
     <div className="drawer" role="dialog" aria-modal="true" aria-label="Carrito de compras">
       <button className="drawer__backdrop" aria-label="Cerrar carrito" onClick={() => setOpen(false)} />
-      <aside className="drawer__panel">
+      <aside className="drawer__panel" ref={panelRef}>
         <header>
           <h2>
             <ShoppingBag size={18} />
@@ -50,13 +90,19 @@ export function CartDrawer() {
           )}
           {lines.map(({ product, quantity }) => (
             <div key={product.product_id} className="line">
-              <img
-                src={getProductImage(product)}
-                alt={product.name}
-                className="line__thumb"
-              />
+              <Link to={`/producto/${product.slug}`} onClick={() => setOpen(false)}>
+                <img
+                  src={getProductImage(product)}
+                  alt={product.name}
+                  className="line__thumb"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </Link>
               <div className="line__info">
-                <strong>{product.name}</strong>
+                <Link to={`/producto/${product.slug}`} onClick={() => setOpen(false)}>
+                  <strong>{product.name}</strong>
+                </Link>
                 <small>
                   {money(product.price * quantity, product.currency)}
                   {settings.show_bs_prices && settings.bcv_rate > 0 && (

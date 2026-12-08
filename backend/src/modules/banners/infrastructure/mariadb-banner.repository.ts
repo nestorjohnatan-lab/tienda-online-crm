@@ -164,17 +164,18 @@ export class MariaDbBannerRepository implements BannerRepositoryPort {
   }
 
   async reorder(orderedBannerIds: readonly number[], _actorUserId: number): Promise<void> {
-    await withTransaction(async (conn) => {
-      for (let i = 0; i < orderedBannerIds.length; i += 1) {
-        const bannerId = orderedBannerIds[i];
-        await conn.query(
-          `UPDATE banners_carrusel
-              SET orden = ?
-            WHERE id = ?`,
-          [i + 1, bannerId],
-        );
-      }
+    if (orderedBannerIds.length === 0) return;
+    const cases = orderedBannerIds.map(() => 'WHEN ? THEN ?').join(' ');
+    const placeholders = orderedBannerIds.map(() => '?').join(', ');
+    const params: number[] = [];
+    orderedBannerIds.forEach((id, idx) => {
+      params.push(id, idx + 1);
     });
+    params.push(...orderedBannerIds);
+    await dbPool.query(
+      `UPDATE banners_carrusel SET orden = CASE id ${cases} END WHERE id IN (${placeholders})`,
+      params,
+    );
   }
 
   async archive(bannerId: number, _actorUserId: number): Promise<boolean> {

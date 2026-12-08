@@ -32,10 +32,19 @@ export interface RegisterCustomerInput {
   readonly city: string;
 }
 
+export interface UpdateCustomerProfileInput {
+  readonly full_name: string;
+  readonly phone: string;
+  readonly document_id: string | null;
+  readonly shipping_address: string;
+  readonly city: string;
+}
+
 export interface AuthRepositoryPort {
   findUserByEmail(email: string): Promise<UserEntity | null>;
   findUserById(userId: number): Promise<UserEntity | null>;
   registerCustomer(input: RegisterCustomerInput): Promise<UserEntity>;
+  updateCustomerProfile(userId: number, input: UpdateCustomerProfileInput): Promise<UserEntity | null>;
   updateLastLogin(userId: number): Promise<void>;
   saveRefreshToken(params: {
     userId: number;

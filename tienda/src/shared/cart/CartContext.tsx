@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
-import type { StoreProductSummary } from '../api/contracts';
+import { storeApi } from '../api/client';
+import type { CartValidationItem, StoreProductSummary } from '../api/contracts';
 
 export interface CartLine {
   readonly product: StoreProductSummary;
@@ -21,7 +22,8 @@ type Action =
   | { type: 'saveForLater'; productId: number }
   | { type: 'moveToCart'; productId: number }
   | { type: 'removeSaved'; productId: number }
-  | { type: 'clearSelected' };
+  | { type: 'clearSelected' }
+  | { type: 'syncFromServer'; items: readonly CartValidationItem[] };
 
 const STORAGE_KEY = 'autofrio_cart_v2';
 export const FREE_SHIPPING_THRESHOLD = 150;
@@ -29,6 +31,9 @@ export const FREE_SHIPPING_THRESHOLD = 150;
 function reducer(state: CartState, action: Action): CartState {
   switch (action.type) {
     case 'add': {
+      if (!action.product.in_stock || action.product.stock_quantity <= 0) {
+        return state;
+      }
       const existing = state.lines.find((l) => l.product.product_id === action.product.product_id);
       const lines = existing
         ? state.lines.map((l) =>
@@ -48,11 +53,11 @@ function reducer(state: CartState, action: Action): CartState {
       }
       return {
         ...state,
-        lines: state.lines.map((l) =>
-          l.product.product_id === action.productId
-            ? { ...l, quantity: Math.min(action.quantity, Math.max(1, l.product.stock_quantity)) }
-            : l,
-        ),
+        lines: state.lines.map((l) => {
+          if (l.product.product_id !== action.productId) return l;
+          if (!l.product.in_stock || l.product.stock_quantity <= 0) return l;
+          return { ...l, quantity: Math.min(action.quantity, l.product.stock_quantity) };
+        }),
       };
     }
     case 'remove':
@@ -80,7 +85,7 @@ function reducer(state: CartState, action: Action): CartState {
     }
     case 'moveToCart': {
       const prod = state.saved.find((p) => p.product_id === action.productId);
-      if (!prod) return state;
+      if (!prod || !prod.in_stock || prod.stock_quantity <= 0) return state;
       const existing = state.lines.find((l) => l.product.product_id === action.productId);
       return {
         lines: existing
@@ -93,6 +98,28 @@ function reducer(state: CartState, action: Action): CartState {
       return { ...state, saved: state.saved.filter((p) => p.product_id !== action.productId) };
     case 'clearSelected':
       return { ...state, lines: state.lines.filter((l) => !l.selected) };
+    case 'syncFromServer': {
+      const map = new Map(action.items.map((i) => [i.product_id, i]));
+      return {
+        lines: state.lines.map((l) => {
+          const fresh = map.get(l.product.product_id);
+          if (!fresh) return l;
+          const nextProd: StoreProductSummary = {
+            ...l.product,
+            price: fresh.price,
+            stock_quantity: fresh.stock_quantity,
+            in_stock: fresh.in_stock,
+          };
+          const nextQty = fresh.in_stock ? Math.min(l.quantity, fresh.stock_quantity) : l.quantity;
+          return { ...l, product: nextProd, quantity: Math.max(1, nextQty), selected: fresh.in_stock ? l.selected : false };
+        }),
+        saved: state.saved.map((p) => {
+          const fresh = map.get(p.product_id);
+          if (!fresh) return p;
+          return { ...p, price: fresh.price, stock_quantity: fresh.stock_quantity, in_stock: fresh.in_stock };
+        }),
+      };
+    }
   }
 }
 
@@ -141,6 +168,29 @@ export function CartProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }, [state]);
+
+  useEffect(() => {
+    const ids = Array.from(
+      new Set([
+        ...state.lines.map((l) => l.product.product_id),
+        ...state.saved.map((p) => p.product_id),
+      ]),
+    );
+    if (ids.length === 0) return;
+    let cancelled = false;
+    storeApi
+      .validateCart(ids)
+      .then((res) => {
+        if (!cancelled && res.items.length > 0) {
+          dispatch({ type: 'syncFromServer', items: res.items });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const value = useMemo<CartContextValue>(() => {
     const selectedLines = state.lines.filter((l) => l.selected);

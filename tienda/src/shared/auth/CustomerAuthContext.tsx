@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { authApi } from '../api/client';
-import type { RegisterCustomerRequest, StoreUser } from '../api/contracts';
+import { authApi, type AuthSessionResponse } from '../api/client';
+import type { RegisterCustomerRequest, StoreUser, UpdateProfileRequest } from '../api/contracts';
 
 interface CustomerAuthState {
   readonly user: StoreUser | null;
@@ -9,6 +9,9 @@ interface CustomerAuthState {
   login(email: string, password: string): Promise<void>;
   register(payload: RegisterCustomerRequest): Promise<void>;
   logout(): Promise<void>;
+  setSession(session: AuthSessionResponse): void;
+  updateProfile(payload: UpdateProfileRequest): Promise<StoreUser>;
+  authFetch<T>(runner: (token: string) => Promise<T>): Promise<T>;
 }
 
 const Ctx = createContext<CustomerAuthState | null>(null);
@@ -42,16 +45,19 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const login = async (email: string, password: string) => {
-    const s = await authApi.login(email, password);
+  const setSession = (s: AuthSessionResponse) => {
     setUser(s.user);
     setAccessToken(s.access_token);
   };
 
+  const login = async (email: string, password: string) => {
+    const s = await authApi.login(email, password);
+    setSession(s);
+  };
+
   const register = async (payload: RegisterCustomerRequest) => {
     const s = await authApi.register(payload);
-    setUser(s.user);
-    setAccessToken(s.access_token);
+    setSession(s);
   };
 
   const logout = async () => {
@@ -60,8 +66,35 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(null);
   };
 
+  const authFetch = async <T,>(runner: (token: string) => Promise<T>): Promise<T> => {
+    if (!accessToken) {
+      const s = await authApi.refresh();
+      setSession(s);
+      return runner(s.access_token);
+    }
+    try {
+      return await runner(accessToken);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      if (msg.includes('401') || msg.includes('token') || msg.includes('expir') || msg.includes('sesión')) {
+        const s = await authApi.refresh();
+        setSession(s);
+        return runner(s.access_token);
+      }
+      throw err;
+    }
+  };
+
+  const updateProfile = async (payload: UpdateProfileRequest): Promise<StoreUser> => {
+    const res = await authFetch((token) => authApi.updateMe(payload, token));
+    setUser(res.user);
+    return res.user;
+  };
+
   return (
-    <Ctx.Provider value={{ user, accessToken, booting, login, register, logout }}>
+    <Ctx.Provider
+      value={{ user, accessToken, booting, login, register, logout, setSession, updateProfile, authFetch }}
+    >
       {children}
     </Ctx.Provider>
   );

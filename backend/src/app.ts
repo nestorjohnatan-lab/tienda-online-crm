@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
@@ -87,6 +88,34 @@ export function createApp(): express.Express {
       allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Request-Id'],
     }),
   );
+
+  // Archivos estáticos (locales y de SVA) antes de rateLimit para no penalizar miniaturas
+  const uploadsRoot = env.UPLOADS_DIR
+    ? path.resolve(env.UPLOADS_DIR)
+    : path.resolve(process.cwd(), 'uploads');
+  const staticHeaders = (_req: express.Request, res: express.Response, next: express.NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    next();
+  };
+  app.use('/media/uploads', staticHeaders, express.static(uploadsRoot));
+
+  const svaCandidates = [
+    env.SVA_UPLOADS_DIR ? path.resolve(env.SVA_UPLOADS_DIR) : null,
+    path.resolve(process.cwd(), '../../sva_online/public/uploads'),
+    path.resolve(process.cwd(), '../../sva_online/uploads'),
+  ].filter((dir): dir is string => Boolean(dir));
+
+  const mountedDirs = new Set<string>([uploadsRoot]);
+  for (const dir of svaCandidates) {
+    if (!mountedDirs.has(dir) && fs.existsSync(dir)) {
+      mountedDirs.add(dir);
+      app.use('/uploads', staticHeaders, express.static(dir));
+      app.use('/public/uploads', staticHeaders, express.static(dir));
+      app.use('/media/uploads', staticHeaders, express.static(dir));
+    }
+  }
+
   app.use(
     rateLimit({
       windowMs: env.RATE_LIMIT_WINDOW_MS,
@@ -133,20 +162,6 @@ export function createApp(): express.Express {
       ),
     );
   });
-
-  // Archivos subidos (propiedad exclusiva de tienda-online-crm, fuera de sva_online)
-  const uploadsRoot = env.UPLOADS_DIR
-    ? path.resolve(env.UPLOADS_DIR)
-    : path.resolve(process.cwd(), 'uploads');
-  app.use(
-    '/media/uploads',
-    (_req, res, next) => {
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      next();
-    },
-    express.static(uploadsRoot),
-  );
 
   // Observabilidad
   app.use('/health', createHealthRouter());

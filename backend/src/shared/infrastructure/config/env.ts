@@ -11,6 +11,7 @@ const envSchema = z.object({
   CORS_EXTRA_ORIGINS: z.string().optional().default(''),
 
   UPLOADS_DIR: z.string().optional(),
+  SVA_UPLOADS_DIR: z.string().trim().min(1).optional(),
   DEFAULT_DEPOSITO_ID: z.coerce.number().int().positive().optional(),
   NOTIFICATION_WEBHOOK_URL: z.string().url().optional().or(z.literal('')).default(''),
 

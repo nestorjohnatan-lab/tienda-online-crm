@@ -252,7 +252,7 @@ export function CustomerAccountPage() {
               {ordersLoading ? (
                 <p className="muted">Cargando tus pedidos…</p>
               ) : orders.length === 0 ? (
-                <p className="muted">Aún no tienes compras registradas con este correo. <Link to="/catalogo" style={{ color: 'var(--color-accent-primary)' }}>Explorar catálogo →</Link></p>
+                <p className="muted">Aún no tienes compras registradas con este correo. <Link to="/catalogo" style={{ color: 'var(--color-accent-gold-soft)' }}>Explorar catálogo →</Link></p>
               ) : (
                 <div style={{ display: 'grid', gap: '0.75rem' }}>
                   {orders.map((o) => (

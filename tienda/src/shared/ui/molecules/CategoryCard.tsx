@@ -12,10 +12,14 @@ const FALLBACK_IMAGES: Record<string, string> = {
   'accesorios-cuidado': '/media/products/kit-cuidado.jpg',
 };
 
+export function getCategoryImage(category: StoreCategory): string {
+  if (category.image_url) return resolveMediaUrl(category.image_url);
+  return FALLBACK_IMAGES[category.slug] ?? '/media/products/compresor-ac.jpg';
+}
+
 export function CategoryCard({ category }: { category: StoreCategory }) {
   const cool = category.product_line === 'refrigeracion_vehicular';
-  const fallbackUrl = FALLBACK_IMAGES[category.slug] ?? '/media/products/compresor-ac.jpg';
-  const imgSrc = category.image_url ? resolveMediaUrl(category.image_url) : fallbackUrl;
+  const imgSrc = getCategoryImage(category);
 
   return (
     <Link

@@ -9,8 +9,8 @@ interface NexoraLogoProps {
  */
 export function NexoraLogo({ subtitle = 'MARKET', size = 'md', tone = 'dark' }: NexoraLogoProps) {
   const isLightSurface = tone === 'light';
-  const wordColor = isLightSurface ? '#14171C' : '#FFFFFF';
-  const subColor = isLightSurface ? '#525866' : '#A0A6B1';
+  const wordColor = isLightSurface ? 'var(--color-text-on-light)' : 'var(--color-text-on-dark)';
+  const subColor = isLightSurface ? 'var(--color-text-muted-light)' : 'var(--color-text-muted-dark)';
   const markSize = size === 'sm' ? 32 : 38;
 
   return (
@@ -26,8 +26,8 @@ export function NexoraLogo({ subtitle = 'MARKET', size = 'md', tone = 'dark' }: 
           <rect x="14.5" y="13" width="5.2" height="38" rx="1.6" fill="#FFFFFF" />
           {/* Pilar derecho Pure White */}
           <rect x="44.3" y="13" width="5.2" height="38" rx="1.6" fill="#FFFFFF" />
-          {/* Diagonal Signal Red */}
-          <path d="M18.2 12.8L23.5 12.8L45.8 51.2L40.5 51.2L18.2 12.8Z" fill="#E62129" />
+          {/* Diagonal Naranja */}
+          <path d="M18.2 12.8L23.5 12.8L45.8 51.2L40.5 51.2L18.2 12.8Z" fill="#F97316" />
           {/* Destello central blanco de 4 puntas */}
           <path
             d="M32 25.5L33.8 30.2L38.5 32L33.8 33.8L32 38.5L30.2 33.8L25.5 32L30.2 30.2L32 25.5Z"
@@ -41,7 +41,7 @@ export function NexoraLogo({ subtitle = 'MARKET', size = 'md', tone = 'dark' }: 
           <svg className="nexora-logo__arrow" viewBox="0 0 12 12" fill="none" aria-hidden="true">
             <path
               d="M2.5 9.5L9.5 2.5M9.5 2.5H4M9.5 2.5V8"
-              stroke="#E62129"
+              stroke="var(--color-accent-primary)"
               strokeWidth="2.1"
               strokeLinecap="round"
               strokeLinejoin="round"

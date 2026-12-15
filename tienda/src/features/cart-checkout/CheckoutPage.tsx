@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Check, CheckCircle2, Copy, CreditCard, ImagePlus, MessageSquare, Receipt, Trash2, UserCheck } from 'lucide-react';
-import { storeApi, useStoreSettings } from '../../shared/api/client';
+import { storeApi } from '../../shared/api/client';
+import { useStoreSettings } from '../../shared/settings/StoreSettingsContext';
 import type {
   CreateStoreOrderRequest,
   CreateStoreOrderResponse,

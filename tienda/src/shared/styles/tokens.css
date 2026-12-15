@@ -1,40 +1,63 @@
 /**
  * Tokens de diseño para Tienda Online
- * Inspirados en IU DESING/3cd2fbabf373bfa7c041f346ff0b5308.jpg
+ * Paleta NEXORA: Azul Marino + Gris Grafito + Cian / Naranja (acento).
  * Estándar UI/UX: Emil Kowalski (física y curvas) + Impeccable (escala 4/8px y precisión tipográfica).
  */
 
 :root {
-  /* Fondos y superficies — Paleta NEXORA MARKET (Graphite Carbon, Signal Red, Mist Grey, Pure White) */
-  --color-bg-dark: #14171c;
-  --color-bg-dark-band: #181c22;
-  --color-surface-dark: #1c2027;
-  --color-surface-dark-elevated: #232830;
-  --color-border-dark: rgba(255, 255, 255, 0.09);
-  --color-border-dark-strong: rgba(255, 255, 255, 0.16);
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-light-subtle: rgba(20, 23, 28, 0.08);
+  /* Fondos y superficies — Azul Marino y Gris Grafito */
+  --color-bg-dark: #0B192C;
+  --color-bg-dark-band: #10243E;
+  --color-surface-dark: #1E242E;
+  --color-surface-dark-elevated: #27303F;
+  --color-header-bg: rgba(11, 25, 44, 0.94);
+  --color-border-dark: rgba(34, 211, 238, 0.16);
+  --color-border-dark-strong: rgba(34, 211, 238, 0.34);
+  --border-subtle: rgba(148, 163, 184, 0.16);
+  --border-light-subtle: rgba(15, 23, 42, 0.09);
 
-  --color-bg-light: #ffffff;
-  --color-surface-light: #f5f6f8;
-  --color-border-light: #e3e6ec;
+  --color-bg-light: #F8FAFC;
+  --color-surface-light: #F1F5F9;
+  --color-border-light: #CBD5E1;
 
-  /* Acentos de marca */
-  --color-accent-primary: #e62129;
-  --color-accent-primary-hover: #c81920;
-  --color-accent-cool: #0ea5e9;
+  /* Acentos de marca — Naranja (primario) y Cian (secundario) */
+  --color-accent-primary: #EA580C;
+  --color-accent-primary-hover: #C2410C;
+  --color-accent-primary-rgb: 234, 88, 12;
+  --color-accent-primary-on-dark: #FB923C;
+  --color-accent-gold: #22D3EE;
+  --color-accent-gold-soft: #67E8F9;
+  --color-accent-gold-rgb: 34, 211, 238;
+  --color-accent-green: #0E7490;
+  --color-accent-cool: #06B6D4;
 
   /* Tipografía y contraste */
-  --color-text-on-dark: #ffffff;
-  --color-text-muted-dark: #a0a6b1;
-  --color-text-on-light: #14171c;
-  --color-text-muted-light: #525866;
+  --color-text-on-dark: #F8FAFC;
+  --color-text-secondary-dark: #CBD5E1;
+  --color-text-muted-dark: #94A3B8;
+  --color-text-on-light: #0F172A;
+  --color-text-muted-light: #475569;
 
   /* Semántica */
-  --color-rating: #f59e0b;
-  --color-success: #16a34a;
-  --color-warning: #d97706;
-  --color-danger: #dc2626;
+  --color-rating: #EA580C;
+  --color-success: #22A559;
+  --color-warning: #D97706;
+  --color-danger: #DC2626;
+
+  /* Marketplace estilo Amazon (Azul Marino + Gris Grafito + Cian / Naranja) */
+  --color-amz-canvas: #E2E8F0;
+  --color-amz-card: #FFFFFF;
+  --color-amz-card-border: #CBD5E1;
+  --color-amz-subnav: #1E293B;
+  --color-amz-link: #0284C7;
+  --color-amz-link-hover: #EA580C;
+  --color-amz-cta-bg: #F97316;
+  --color-amz-cta-hover: #FB923C;
+  --color-amz-cta-border: #EA580C;
+  --color-amz-cta-text: #0B192C;
+  --color-amz-search-btn: #F97316;
+  --color-amz-search-btn-hover: #EA580C;
+  --color-amz-star: #EA580C;
 
   /* Familias tipográficas */
   --font-display: 'Montserrat', system-ui, -apple-system, sans-serif;

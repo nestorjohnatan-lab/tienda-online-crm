@@ -1,6 +1,22 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { DEFAULT_SETTINGS, storeApi } from '../api/client';
+import { storeApi } from '../api/client';
 import type { StoreSettings } from '../api/contracts';
+
+export const DEFAULT_SETTINGS: StoreSettings = {
+  free_shipping_threshold: 150,
+  free_shipping_enabled: true,
+  currency: 'USD',
+  bcv_rate: 88,
+  show_bs_prices: true,
+  whatsapp_phone: '',
+  shipping_agencies: ['MRW', 'Zoom', 'Tealca', 'Domesa'],
+  payment_accounts: {
+    pago_movil: { enabled: false, bank: '', phone: '', document_id: '', holder_name: '' },
+    transferencia: { enabled: false, bank: '', account_number: '', account_type: 'Corriente', document_id: '', holder_name: '' },
+    zelle: { enabled: false, email: '', holder_name: '' },
+    binance: { enabled: false, pay_id: '', email: '', holder_name: '' },
+  },
+};
 
 interface StoreSettingsContextValue {
   readonly data: StoreSettings;
@@ -53,4 +69,8 @@ export function StoreSettingsProvider({ children }: { children: ReactNode }) {
 
 export function useStoreSettings(): StoreSettingsContextValue {
   return useContext(StoreSettingsContext);
+}
+
+if (import.meta.hot) {
+  import.meta.hot.invalidate();
 }

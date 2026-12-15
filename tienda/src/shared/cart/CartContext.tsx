@@ -128,10 +128,25 @@ function load(): CartState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { lines: [], saved: [] };
     const parsed = JSON.parse(raw) as Partial<CartState>;
-    return {
-      lines: Array.isArray(parsed.lines) ? parsed.lines : [],
-      saved: Array.isArray(parsed.saved) ? parsed.saved : [],
-    };
+    const lines = Array.isArray(parsed.lines)
+      ? parsed.lines.filter(
+          (l): l is CartLine =>
+            Boolean(l) &&
+            typeof l === 'object' &&
+            Boolean(l.product) &&
+            typeof l.product.product_id === 'number' &&
+            typeof l.product.price === 'number' &&
+            typeof l.quantity === 'number' &&
+            l.quantity > 0,
+        )
+      : [];
+    const saved = Array.isArray(parsed.saved)
+      ? parsed.saved.filter(
+          (p): p is StoreProductSummary =>
+            Boolean(p) && typeof p === 'object' && typeof p.product_id === 'number' && typeof p.price === 'number',
+        )
+      : [];
+    return { lines, saved };
   } catch {
     return { lines: [], saved: [] };
   }
@@ -233,4 +248,8 @@ export function useCart(): CartContextValue {
   const ctx = useContext(CartContext);
   if (!ctx) throw new Error('useCart debe usarse dentro de CartProvider');
   return ctx;
+}
+
+if (import.meta.hot) {
+  import.meta.hot.invalidate();
 }

@@ -1,6 +1,7 @@
 import { Flame, ShoppingCart, Snowflake, Sparkles, Star, Store, TrendingUp } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { resolveMediaUrl, useStoreSettings } from '../../api/client';
+import { resolveMediaUrl } from '../../api/client';
+import { useStoreSettings } from '../../settings/StoreSettingsContext';
 import type { StoreProductSummary } from '../../api/contracts';
 import { useCart } from '../../cart/CartContext';
 
@@ -9,6 +10,13 @@ export const money = (value: number, currency = 'USD') =>
 
 export const moneyBs = (usdValue: number, bcvRate: number) =>
   `Bs. ${new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(usdValue * bcvRate)}`;
+
+export function splitPrice(value: number): { whole: string; cents: string } {
+  const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
+  const [wholeRaw, cents = '00'] = safe.toFixed(2).split('.');
+  const whole = new Intl.NumberFormat('es-VE', { maximumFractionDigits: 0 }).format(Number(wholeRaw));
+  return { whole, cents };
+}
 
 const PRODUCT_FALLBACK_IMG: Record<string, string> = {
   'AC-CMP-001': '/media/products/compresor-ac.jpg',
@@ -40,7 +48,7 @@ function Stars({ value }: { value: number }) {
   );
 }
 
-export function ProductCard({ product }: { product: StoreProductSummary }) {
+export function ProductCard({ product, compact = false }: { product: StoreProductSummary; compact?: boolean }) {
   const { add } = useCart();
   const { data: settings } = useStoreSettings();
   const cool = product.product_line === 'refrigeracion_vehicular';
@@ -48,9 +56,10 @@ export function ProductCard({ product }: { product: StoreProductSummary }) {
   const isTopSeller = (product.sold_count ?? 0) >= 5;
   const isTrendingSearch = !isTopSeller && (product.search_count ?? 0) >= 5;
   const imgSrc = getProductImage(product);
+  const { whole, cents } = splitPrice(product.price);
 
   return (
-    <article className="prod-card">
+    <article className={`prod-card ${compact ? 'prod-card--compact' : ''}`}>
       <Link to={`/producto/${product.slug}`} className={`prod-card__media ${cool ? 'is-cool' : 'is-warm'}`}>
         <img
           src={imgSrc}
@@ -68,20 +77,22 @@ export function ProductCard({ product }: { product: StoreProductSummary }) {
       </Link>
 
       <div className="prod-card__info">
-        <p className="prod-card__sku">
-          {product.sku}
-          {product.oem_code ? ` · OEM ${product.oem_code}` : ''}
-        </p>
+        {!compact && (
+          <p className="prod-card__sku">
+            {product.sku}
+            {product.oem_code ? ` · OEM ${product.oem_code}` : ''}
+          </p>
+        )}
         <h3>
           <Link to={`/producto/${product.slug}`}>{product.name}</Link>
         </h3>
-        {product.store_name && (
+        {!compact && product.store_name && (
           <p className="prod-card__store">
             <Store size={11} />{' '}
             <Link to={`/tienda/${product.store_slug ?? 'nexora-oficial'}`}>{product.store_name}</Link>
           </p>
         )}
-        {product.vehicle_compatibility && (
+        {!compact && product.vehicle_compatibility && (
           <p className="prod-card__compat">{product.vehicle_compatibility}</p>
         )}
         <p className="prod-card__rating">
@@ -101,8 +112,10 @@ export function ProductCard({ product }: { product: StoreProductSummary }) {
       </div>
 
       <div className="prod-card__buy">
-        <p className="price">
-          {money(product.price, product.currency)}
+        <p className="price price--split">
+          <span className="price__sym" aria-hidden="true">$</span>
+          <span className="price__whole">{whole}</span>
+          <sup className="price__cents">{cents}</sup>
           {product.compare_at_price && (
             <s>{money(product.compare_at_price, product.currency)}</s>
           )}

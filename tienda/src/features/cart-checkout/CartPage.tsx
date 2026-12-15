@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { Bookmark, CheckCircle2, Minus, Plus, ShieldCheck, ShoppingCart, Trash2, Truck } from 'lucide-react';
-import { useStoreSettings } from '../../shared/api/client';
+import { useStoreSettings } from '../../shared/settings/StoreSettingsContext';
 import { useCart } from '../../shared/cart/CartContext';
 import { getProductImage, money, moneyBs } from '../../shared/ui/molecules/ProductCard';
 

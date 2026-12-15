@@ -8,7 +8,8 @@ import {
   Star,
   Store,
 } from 'lucide-react';
-import { resolveMediaUrl, storeApi, useStoreSettings } from '../../shared/api/client';
+import { resolveMediaUrl, storeApi } from '../../shared/api/client';
+import { useStoreSettings } from '../../shared/settings/StoreSettingsContext';
 import type { ProductDetail, ProductQuestion, ProductReview } from '../../shared/api/contracts';
 import { getMockProductDetail, mockQuestions, mockReviews } from '../../shared/api/mock-data';
 import { useCart } from '../../shared/cart/CartContext';

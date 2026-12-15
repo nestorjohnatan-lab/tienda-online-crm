@@ -24,8 +24,15 @@ const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3100/api
 export const API_ORIGIN = BASE_URL.replace(/\/api\/v1\/?$/, '');
 export const resolveMediaUrl = (url: string | null | undefined): string => {
   if (!url) return '/media/products/compresor-ac.jpg';
-  if (url.startsWith('/media/uploads/')) return `${API_ORIGIN}${url}`;
-  return url;
+  const trimmed = url.trim().replace(/\\/g, '/');
+  if (!trimmed) return '/media/products/compresor-ac.jpg';
+  if (/^(https?:)?\/\//i.test(trimmed) || trimmed.startsWith('data:')) return trimmed;
+  if (trimmed.startsWith('/media/uploads/')) return `${API_ORIGIN}${trimmed}`;
+  if (trimmed.startsWith('/uploads/')) return `${API_ORIGIN}${trimmed}`;
+  if (trimmed.startsWith('uploads/')) return `${API_ORIGIN}/${trimmed}`;
+  if (trimmed.startsWith('/public/uploads/')) return `${API_ORIGIN}${trimmed.replace(/^\/public/, '')}`;
+  if (trimmed.startsWith('public/uploads/')) return `${API_ORIGIN}/${trimmed.replace(/^public\//, '')}`;
+  return trimmed;
 };
 const TIMEOUT_MS = 4000;
 
@@ -238,29 +245,41 @@ export function useRemote<T>(load: () => Promise<T>, fallback: T, deps: readonly
   return state;
 }
 
+const CACHE_TTL_MS = 60_000;
+interface CacheEntry<T> {
+  value?: T;
+  expiresAt: number;
+  inFlight?: Promise<T>;
+}
+const sharedCache = new Map<string, CacheEntry<unknown>>();
+
+function cachedLoad<T>(key: string, loader: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  const existing = sharedCache.get(key) as CacheEntry<T> | undefined;
+  if (existing?.value !== undefined && existing.expiresAt > now) {
+    return Promise.resolve(existing.value);
+  }
+  if (existing?.inFlight) {
+    return existing.inFlight;
+  }
+  const inFlight = loader()
+    .then((value) => {
+      sharedCache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+      return value;
+    })
+    .catch((err) => {
+      sharedCache.delete(key);
+      throw err;
+    });
+  sharedCache.set(key, { value: existing?.value, expiresAt: existing?.expiresAt ?? 0, inFlight });
+  return inFlight;
+}
+
 export const useBanners = () =>
-  useRemote(() => storeApi.banners().then((d) => d.items), mockBanners, []);
+  useRemote(() => cachedLoad('banners', () => storeApi.banners().then((d) => d.items)), mockBanners, []);
 
 export const useCategories = () =>
-  useRemote(() => storeApi.categories().then((d) => d.items), mockCategories, []);
-
-export const DEFAULT_SETTINGS: StoreSettings = {
-  free_shipping_threshold: 150,
-  free_shipping_enabled: true,
-  currency: 'USD',
-  bcv_rate: 88,
-  show_bs_prices: true,
-  whatsapp_phone: '',
-  shipping_agencies: ['MRW', 'Zoom', 'Tealca', 'Domesa'],
-  payment_accounts: {
-    pago_movil: { enabled: false, bank: '', phone: '', document_id: '', holder_name: '' },
-    transferencia: { enabled: false, bank: '', account_number: '', account_type: 'Corriente', document_id: '', holder_name: '' },
-    zelle: { enabled: false, email: '', holder_name: '' },
-    binance: { enabled: false, pay_id: '', email: '', holder_name: '' },
-  },
-};
-
-export { useStoreSettings } from '../settings/StoreSettingsContext';
+  useRemote(() => cachedLoad('categories', () => storeApi.categories().then((d) => d.items)), mockCategories, []);
 
 export const useProducts = (qs: string) =>
   useRemote(() => storeApi.products(qs).then((d) => d.items), mockProducts, [qs]);

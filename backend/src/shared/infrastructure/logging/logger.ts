@@ -4,7 +4,7 @@ import { env } from '../config/env.js';
 export const logger = pino({
   level: env.LOG_LEVEL,
   base: {
-    service: 'tienda-crm-backend',
+    service: 'tienda-online-backend',
     env: env.NODE_ENV,
   },
   redact: {

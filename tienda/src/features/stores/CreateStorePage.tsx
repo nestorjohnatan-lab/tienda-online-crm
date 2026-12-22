@@ -46,7 +46,7 @@ export function CreateStorePage() {
         <p className="eyebrow">NEXORA SaaS Marketplace</p>
         <h1 className="page-title"><Store size={26} style={{ verticalAlign: 'middle' }} /> Crea tu tienda en NEXORA</h1>
         <p className="muted" style={{ marginBottom: '1.5rem' }}>
-          Publica tu catálogo, sube fotos de tus productos, controla tu inventario y responde preguntas y reseñas de clientes desde tu propio panel CRM.
+          Publica tu catálogo, sube fotos de tus productos, controla tu inventario y responde preguntas y reseñas de clientes desde SVA Online.
         </p>
 
         {createdStore ? (
@@ -86,7 +86,7 @@ export function CreateStorePage() {
                 <input required minLength={2} value={ownerName} onChange={(e) => setOwnerName(e.target.value)} placeholder="Nombre del responsable" />
               </label>
               <label>
-                Correo de acceso al CRM *
+                Correo de acceso a SVA Online *
                 <input type="email" required value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="ventas@mitienda.com" />
               </label>
               <label>

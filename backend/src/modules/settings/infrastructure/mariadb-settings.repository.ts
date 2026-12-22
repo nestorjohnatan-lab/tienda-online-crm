@@ -4,7 +4,6 @@ import {
   type PaymentAccountsConfig,
   type SettingsRepositoryPort,
   type StoreSettingsEntity,
-  type UpdateStoreSettingsInput,
 } from '../domain/settings.repository.js';
 
 interface MetodoPagoRow {
@@ -136,65 +135,5 @@ export class MariaDbSettingsRepository implements SettingsRepositoryPort {
         updated_at: new Date().toISOString(),
       };
     }
-  }
-
-  async updateSettings(
-    input: UpdateStoreSettingsInput,
-    _actorUserId: number,
-  ): Promise<StoreSettingsEntity> {
-    const pairs: [string, string][] = [
-      ['tasa_bcv', String(input.bcv_rate)],
-      ['moneda_principal', input.currency.toUpperCase()],
-      ['tienda_free_shipping_threshold', String(input.free_shipping_threshold)],
-      ['tienda_free_shipping_enabled', input.free_shipping_enabled ? '1' : '0'],
-      ['tienda_show_bs_prices', input.show_bs_prices ? '1' : '0'],
-    ];
-
-    for (const [clave, valor] of pairs) {
-      await dbPool.query(
-        `INSERT INTO configuracion (clave, valor) VALUES (?, ?)
-         ON DUPLICATE KEY UPDATE valor = VALUES(valor)`,
-        [clave, valor.slice(0, 255)],
-      );
-    }
-
-    if (input.payment_accounts) {
-      const pa = input.payment_accounts;
-      await dbPool.query(
-        `UPDATE metodos_pago SET activo = ?, banco = ?, numero_cuenta_telefono = ?, documento_identidad = ?, titular = ? WHERE tipo = 'pago_movil'`,
-        [
-          pa.pago_movil.enabled ? 1 : 0,
-          pa.pago_movil.bank,
-          pa.pago_movil.phone,
-          pa.pago_movil.document_id,
-          pa.pago_movil.holder_name,
-        ],
-      );
-      await dbPool.query(
-        `UPDATE metodos_pago SET activo = ?, banco = ?, numero_cuenta_telefono = ?, documento_identidad = ?, titular = ? WHERE tipo = 'transferencia'`,
-        [
-          pa.transferencia.enabled ? 1 : 0,
-          pa.transferencia.bank,
-          pa.transferencia.account_number,
-          pa.transferencia.document_id,
-          pa.transferencia.holder_name,
-        ],
-      );
-      await dbPool.query(
-        `UPDATE metodos_pago SET activo = ?, correo = ?, titular = ? WHERE tipo = 'zelle'`,
-        [pa.zelle.enabled ? 1 : 0, pa.zelle.email, pa.zelle.holder_name],
-      );
-      await dbPool.query(
-        `UPDATE metodos_pago SET activo = ?, numero_cuenta_telefono = ?, correo = ?, titular = ? WHERE tipo = 'binance'`,
-        [
-          pa.binance.enabled ? 1 : 0,
-          pa.binance.pay_id,
-          pa.binance.email,
-          pa.binance.holder_name,
-        ],
-      );
-    }
-
-    return this.getSettings();
   }
 }

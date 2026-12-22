@@ -74,11 +74,6 @@ export class MariaDbMarketplaceRepository implements MarketplaceRepositoryPort {
     return null;
   }
 
-  async getStoreById(storeId: number): Promise<StoreSummary | null> {
-    if (storeId !== 1) return null;
-    return this.getOfficialStore();
-  }
-
   async findUserEmailExists(email: string): Promise<boolean> {
     const rows = (await dbPool.query(
       `SELECT 1 AS ok FROM usuarios WHERE email = ? LIMIT 1`,
@@ -161,37 +156,6 @@ export class MariaDbMarketplaceRepository implements MarketplaceRepositoryPort {
     };
   }
 
-  async updateStore(
-    storeId: number,
-    input: {
-      name: string;
-      description: string | null;
-      city: string | null;
-      phone: string | null;
-      email: string | null;
-      logo_url: string | null;
-      banner_url: string | null;
-    },
-  ): Promise<StoreSummary | null> {
-    if (storeId !== 1) return null;
-    const pairs: [string, string][] = [
-      ['empresa_nombre', input.name],
-      ['empresa_slogan', input.description ?? ''],
-      ['empresa_direccion', input.city ?? ''],
-      ['empresa_telefono', input.phone ?? ''],
-      ['empresa_email', input.email ?? ''],
-      ['empresa_logo', input.logo_url ?? ''],
-    ];
-    for (const [clave, valor] of pairs) {
-      await dbPool.query(
-        `INSERT INTO configuracion (clave, valor) VALUES (?, ?)
-         ON DUPLICATE KEY UPDATE valor = VALUES(valor)`,
-        [clave, valor.slice(0, 255)],
-      );
-    }
-    return this.getOfficialStore();
-  }
-
   async getProductStoreId(productId: number): Promise<number | null> {
     const rows = (await dbPool.query(
       `SELECT id FROM productos WHERE id = ? AND estado = 'activo' LIMIT 1`,
@@ -240,48 +204,6 @@ export class MariaDbMarketplaceRepository implements MarketplaceRepositoryPort {
     )) as Array<Record<string, unknown>>;
 
     return this.mapQuestion(rows[0]!);
-  }
-
-  async listStoreQuestions(_storeId: number | null): Promise<ProductQuestionRecord[]> {
-    const rows = (await dbPool.query(
-      `SELECT id, producto_id, nombre_contacto, pregunta, respuesta, respondido_at, estado, created_at
-         FROM producto_preguntas
-        WHERE estado <> 'oculta'
-        ORDER BY FIELD(estado, 'pendiente', 'respondida'), created_at DESC
-        LIMIT 100`,
-    )) as Array<Record<string, unknown>>;
-    return rows.map((r) => this.mapQuestion(r));
-  }
-
-  async answerQuestion(
-    questionId: number,
-    storeId: number | null,
-    answeredBy: number,
-    answerText: string,
-  ): Promise<ProductQuestionRecord | null> {
-    return this.answerProductQuestion(questionId, storeId, answerText, answeredBy);
-  }
-
-  async answerProductQuestion(
-    questionId: number,
-    _storeId: number | null,
-    answerText: string,
-    answeredByUserId: number,
-  ): Promise<ProductQuestionRecord | null> {
-    const res = (await dbPool.query(
-      `UPDATE producto_preguntas
-          SET respuesta = ?, respondido_por_usuario_id = ?, respondido_at = NOW(3), estado = 'respondida'
-        WHERE id = ?`,
-      [answerText, answeredByUserId, questionId],
-    )) as { affectedRows: number };
-    if (res.affectedRows === 0) return null;
-
-    const rows = (await dbPool.query(
-      `SELECT id, producto_id, nombre_contacto, pregunta, respuesta, respondido_at, estado, created_at
-         FROM producto_preguntas WHERE id = ? LIMIT 1`,
-      [questionId],
-    )) as Array<Record<string, unknown>>;
-    return rows[0] ? this.mapQuestion(rows[0]) : null;
   }
 
   async listProductReviews(productId: number): Promise<ProductReviewRecord[]> {
@@ -388,45 +310,6 @@ export class MariaDbMarketplaceRepository implements MarketplaceRepositoryPort {
     return this.mapReviewFromLog(created!);
   }
 
-  async listStoreReviews(_storeId: number | null): Promise<ProductReviewRecord[]> {
-    const rows = (await dbPool.query(
-      `SELECT id, entidad_id, detalles_json, created_at
-         FROM sistema_registros
-        WHERE modulo = 'tienda_product_review' AND accion = 'resena'
-        ORDER BY created_at DESC
-        LIMIT 100`,
-    )) as { id: number; entidad_id: string; detalles_json: string; created_at: Date }[];
-
-    return rows.map((r) => this.mapReviewFromLog(r));
-  }
-
-  async replyToReview(
-    reviewId: number,
-    _storeId: number | null,
-    sellerReply: string,
-  ): Promise<ProductReviewRecord | null> {
-    const rows = (await dbPool.query(
-      `SELECT id, entidad_id, detalles_json, created_at
-         FROM sistema_registros
-        WHERE id = ? AND modulo = 'tienda_product_review' AND accion = 'resena'
-        LIMIT 1`,
-      [reviewId],
-    )) as { id: number; entidad_id: string; detalles_json: string; created_at: Date }[];
-    const row = rows[0];
-    if (!row) return null;
-
-    const details = JSON.parse(row.detalles_json) as Record<string, unknown>;
-    details['seller_reply'] = sellerReply;
-    details['seller_replied_at'] = new Date().toISOString();
-
-    await dbPool.query(`UPDATE sistema_registros SET detalles_json = ? WHERE id = ?`, [
-      JSON.stringify(details),
-      reviewId,
-    ]);
-
-    return this.mapReviewFromLog({ ...row, detalles_json: JSON.stringify(details) });
-  }
-
   async verifyBuyerOrderAccess(
     orderNumber: string,
     contact: string,
@@ -492,17 +375,6 @@ export class MariaDbMarketplaceRepository implements MarketplaceRepositoryPort {
       store_id: 1,
       customer_name: row.customer_name,
     };
-  }
-
-  async verifySellerOrderAccess(
-    orderId: number,
-    _storeId: number | null,
-  ): Promise<{ order_id: number; store_id: number } | null> {
-    const rows = (await dbPool.query(
-      `SELECT id FROM pedidos WHERE id = ? LIMIT 1`,
-      [orderId],
-    )) as { id: number }[];
-    return rows[0] ? { order_id: Number(rows[0].id), store_id: 1 } : null;
   }
 
   async listOrderMessages(orderId: number): Promise<OrderMessageRecord[]> {

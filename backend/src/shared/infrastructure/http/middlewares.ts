@@ -5,7 +5,6 @@ import { z, ZodError, type ZodTypeAny } from 'zod';
 import { errorResponse } from '../../contracts/api-response.js';
 import {
   AppError,
-  ForbiddenError,
   UnauthorizedError,
   ValidationError,
 } from '../../domain/app-error.js';
@@ -181,20 +180,6 @@ export function authenticateJwt(req: Request, _res: Response, next: NextFunction
   } catch {
     next(new UnauthorizedError('Token de acceso inválido o expirado'));
   }
-}
-
-export function requireRoles(...allowedRoles: readonly UserRole[]) {
-  return (req: Request, _res: Response, next: NextFunction): void => {
-    if (!req.authUser) {
-      next(new UnauthorizedError('Autenticación requerida'));
-      return;
-    }
-    if (!allowedRoles.includes(req.authUser.role)) {
-      next(new ForbiddenError('Rol sin permisos para esta operación'));
-      return;
-    }
-    next();
-  };
 }
 
 export function notFoundHandler(req: Request, res: Response): void {

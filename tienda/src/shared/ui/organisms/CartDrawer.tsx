@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { CheckCircle2, Minus, Plus, ShoppingBag, Trash2, Truck, X } from 'lucide-react';
-import { useStoreSettings } from '../../api/client';
+import { useStoreSettings } from '../../settings/StoreSettingsContext';
 import { useCart } from '../../cart/CartContext';
 import { getProductImage, money, moneyBs } from '../molecules/ProductCard';
 

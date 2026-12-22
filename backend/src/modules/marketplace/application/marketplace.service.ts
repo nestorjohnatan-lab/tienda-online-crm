@@ -1,26 +1,14 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import argon2 from 'argon2';
 import jwt from 'jsonwebtoken';
 import {
   ConflictError,
-  ForbiddenError,
   NotFoundError,
   ValidationError,
 } from '../../../shared/domain/app-error.js';
 import { env } from '../../../shared/infrastructure/config/env.js';
 import type { AuthRepositoryPort } from '../../auth/domain/auth.repository.js';
 import type { MarketplaceRepositoryPort } from '../domain/marketplace.repository.js';
-
-const ALLOWED_IMAGE_MIME: Record<string, string> = {
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/jpg': 'jpg',
-  'image/webp': 'webp',
-};
-
-const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
 
 export class MarketplaceService {
   constructor(
@@ -110,41 +98,6 @@ export class MarketplaceService {
     };
   }
 
-  async getMyStore(storeId: number | null) {
-    if (storeId === null) {
-      return {
-        is_platform_admin: true,
-        store: await this.repo.getStoreById(1),
-        stores: await this.repo.listPublicStores(),
-      };
-    }
-    const store = await this.repo.getStoreById(storeId);
-    if (!store) throw new NotFoundError('Tienda no encontrada');
-    return {
-      is_platform_admin: false,
-      store,
-      stores: [store],
-    };
-  }
-
-  async updateMyStore(
-    storeId: number | null,
-    input: {
-      name: string;
-      description: string | null;
-      city: string | null;
-      phone: string | null;
-      email: string | null;
-      logo_url: string | null;
-      banner_url: string | null;
-    },
-  ) {
-    const targetStoreId = storeId ?? 1;
-    const updated = await this.repo.updateStore(targetStoreId, input);
-    if (!updated) throw new NotFoundError('Tienda no encontrada');
-    return updated;
-  }
-
   // Q&A
   async listProductQuestions(productId: number) {
     const storeId = await this.repo.getProductStoreId(productId);
@@ -175,21 +128,6 @@ export class MarketplaceService {
     return this.repo.listCustomerOrdersByEmail(email);
   }
 
-  listStoreQuestions(storeId: number | null, status?: string) {
-    return this.repo.listStoreQuestions(storeId, status);
-  }
-
-  async answerQuestion(
-    questionId: number,
-    storeId: number | null,
-    answeredBy: number,
-    answerText: string,
-  ) {
-    const updated = await this.repo.answerQuestion(questionId, storeId, answeredBy, answerText.trim());
-    if (!updated) throw new NotFoundError('Pregunta no encontrada para esta tienda');
-    return updated;
-  }
-
   // Reviews
   async listProductReviews(productId: number) {
     const storeId = await this.repo.getProductStoreId(productId);
@@ -211,16 +149,6 @@ export class MarketplaceService {
       title: input.title?.trim() || null,
       comment: input.comment.trim(),
     });
-  }
-
-  listStoreReviews(storeId: number | null) {
-    return this.repo.listStoreReviews(storeId);
-  }
-
-  async replyToReview(reviewId: number, storeId: number | null, sellerReply: string) {
-    const updated = await this.repo.replyToReview(reviewId, storeId, sellerReply.trim());
-    if (!updated) throw new NotFoundError('Reseña no encontrada para esta tienda');
-    return updated;
   }
 
   // Order Private Messaging
@@ -267,56 +195,6 @@ export class MarketplaceService {
       sender_user_id: input.auth_user_id ?? null,
       message_text: input.message_text.trim(),
     });
-  }
-
-  async listSellerOrderMessages(orderId: number, storeId: number | null) {
-    const access = await this.repo.verifySellerOrderAccess(orderId, storeId);
-    if (!access) throw new ForbiddenError('Pedido no pertenece a tu tienda o no existe');
-    return this.repo.listOrderMessages(orderId);
-  }
-
-  async sendSellerOrderMessage(input: {
-    order_id: number;
-    store_id: number | null;
-    user_id: number;
-    sender_name: string;
-    message_text: string;
-  }) {
-    const access = await this.repo.verifySellerOrderAccess(input.order_id, input.store_id);
-    if (!access) throw new ForbiddenError('Pedido no pertenece a tu tienda o no existe');
-    return this.repo.createOrderMessage({
-      order_id: access.order_id,
-      store_id: access.store_id,
-      sender_role: 'seller',
-      sender_name: input.sender_name,
-      sender_user_id: input.user_id,
-      message_text: input.message_text.trim(),
-    });
-  }
-
-  // Image Uploads
-  async saveUploadedImageDataUrl(dataUrl: string): Promise<{ url: string }> {
-    const match = /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl.trim());
-    if (!match) {
-      throw new ValidationError('Formato de imagen inválido. Usa PNG, JPG o WebP en base64.');
-    }
-    const mime = match[1]!;
-    const ext = ALLOWED_IMAGE_MIME[mime];
-    if (!ext) {
-      throw new ValidationError('Tipo MIME no permitido.');
-    }
-
-    const buffer = Buffer.from(match[2]!, 'base64');
-    if (buffer.byteLength === 0 || buffer.byteLength > MAX_UPLOAD_BYTES) {
-      throw new ValidationError('La imagen debe pesar máximo 3 MB.');
-    }
-
-    const uploadsDir = path.resolve(process.cwd(), 'uploads');
-    await fs.mkdir(uploadsDir, { recursive: true });
-    const filename = `${Date.now()}-${crypto.randomUUID()}.${ext}`;
-    await fs.writeFile(path.join(uploadsDir, filename), buffer);
-
-    return { url: `/media/uploads/${filename}` };
   }
 
   private slugify(input: string): string {

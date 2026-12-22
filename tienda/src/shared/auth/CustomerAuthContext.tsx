@@ -105,3 +105,7 @@ export function useCustomerAuth(): CustomerAuthState {
   if (!ctx) throw new Error('useCustomerAuth debe usarse dentro de CustomerAuthProvider');
   return ctx;
 }
+
+if (import.meta.hot) {
+  import.meta.hot.invalidate();
+}

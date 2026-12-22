@@ -83,18 +83,6 @@ export interface CartValidationItem {
   readonly is_active: boolean;
 }
 
-export interface CrmProductItem extends StoreProductSummary {
-  readonly model_name: string | null;
-  readonly description: string | null;
-  readonly cost_price: number;
-  readonly profit_margin_pct: number;
-  readonly tax_rate_pct: number;
-  readonly min_stock_threshold: number;
-  readonly is_active: boolean;
-  readonly is_low_stock: boolean;
-  readonly gallery_urls: readonly string[];
-}
-
 export interface StoreProductQuery {
   readonly q?: string | undefined;
   readonly brand?: string | undefined;
@@ -119,68 +107,10 @@ export interface StoreProductQuery {
   readonly page_size: number;
 }
 
-export interface UpsertCategoryInput {
-  readonly parent_id: number | null;
-  readonly name: string;
-  readonly slug: string;
-  readonly subtitle: string | null;
-  readonly description: string | null;
-  readonly image_url: string | null;
-  readonly product_line: ProductLine;
-  readonly display_order: number;
-  readonly is_featured: boolean;
-  readonly is_active: boolean;
-}
-
-export interface CreateProductInput {
-  readonly store_id?: number;
-  readonly category_id: number;
-  readonly sku: string;
-  readonly oem_code: string | null;
-  readonly name: string;
-  readonly slug: string;
-  readonly product_line: ProductLine;
-  readonly brand: string | null;
-  readonly model_name: string | null;
-  readonly vehicle_compatibility: string | null;
-  readonly short_description: string | null;
-  readonly description: string | null;
-  readonly technical_specs: Record<string, unknown> | null;
-  readonly cost_price: number;
-  readonly profit_margin_pct: number;
-  readonly tax_rate_pct: number;
-  readonly sale_price: number;
-  readonly compare_at_price: number | null;
-  readonly currency: string;
-  readonly stock_quantity: number;
-  readonly min_stock_threshold: number;
-  readonly thumbnail_url: string | null;
-  readonly gallery_urls?: readonly string[];
-  readonly is_featured: boolean;
-  readonly is_active: boolean;
-}
-
-export type UpdateProductInput = Omit<CreateProductInput, 'stock_quantity' | 'store_id'>;
-
 export interface CatalogRepositoryPort {
   listStoreCategories(featuredOnly?: boolean): Promise<readonly CategoryEntity[]>;
-  listCrmCategories(): Promise<readonly CategoryEntity[]>;
-  createCategory(input: UpsertCategoryInput): Promise<CategoryEntity>;
-  updateCategory(categoryId: number, input: UpsertCategoryInput): Promise<CategoryEntity | null>;
-
   listStoreProducts(query: StoreProductQuery): Promise<PaginatedData<StoreProductSummary>>;
   listTrendingSearches(limit: number): Promise<readonly TrendingSearchTerm[]>;
   validateCartProducts(productIds: readonly number[]): Promise<readonly CartValidationItem[]>;
   findStoreProductBySlug(slug: string): Promise<StoreProductDetail | null>;
-  listCrmProducts(params: {
-    store_id?: number | null;
-    q?: string | undefined;
-    product_line?: ProductLine | undefined;
-    low_stock_only?: boolean | undefined;
-    page: number;
-    page_size: number;
-  }): Promise<PaginatedData<CrmProductItem>>;
-  createProduct(input: CreateProductInput, actorUserId: number): Promise<CrmProductItem>;
-  updateProduct(productId: number, input: UpdateProductInput, storeId?: number | null): Promise<CrmProductItem | null>;
-  updateProductStatus(productId: number, isActive: boolean, storeId?: number | null): Promise<CrmProductItem | null>;
 }

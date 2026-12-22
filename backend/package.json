@@ -2,7 +2,7 @@
   "name": "@tienda-crm/backend",
   "version": "0.1.0",
   "private": true,
-  "description": "API REST stateless (DDD + Ports & Adapters) para Tienda de Refrigeración Vehicular y CRM",
+  "description": "API REST stateless (DDD + Ports & Adapters) para Tienda de Refrigeración Vehicular integrada con SVA Online",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/main.ts",

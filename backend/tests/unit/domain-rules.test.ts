@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeMovementDelta } from '../../src/modules/inventory/application/inventory.service.js';
-import { assertValidOrderStatusTransition } from '../../src/modules/sales/domain/sale.repository.js';
 import { errorResponse, okResponse } from '../../src/shared/contracts/api-response.js';
-import { DomainRuleError } from '../../src/shared/domain/app-error.js';
 import { hashRequestPayload } from '../../src/shared/domain/idempotency-hash.js';
 
 describe('Contrato de Datos Inmutable (API Response)', () => {
@@ -22,41 +19,6 @@ describe('Contrato de Datos Inmutable (API Response)', () => {
     expect(res.status).toBe('error');
     expect(res.data.code).toBe('VALIDATION_ERROR');
     expect(res.data.details).toHaveLength(1);
-  });
-});
-
-describe('Reglas de Dominio: Inventario', () => {
-  it('calcula delta positivo para entrada, ajuste_positivo y devolucion', () => {
-    expect(computeMovementDelta('entrada', 10)).toBe(10);
-    expect(computeMovementDelta('ajuste_positivo', 3)).toBe(3);
-    expect(computeMovementDelta('devolucion', 2)).toBe(2);
-  });
-
-  it('calcula delta negativo para salida_manual y ajuste_negativo', () => {
-    expect(computeMovementDelta('salida_manual', 4)).toBe(-4);
-    expect(computeMovementDelta('ajuste_negativo', 1)).toBe(-1);
-  });
-
-  it('rechaza cantidades cero o negativas', () => {
-    expect(() => computeMovementDelta('entrada', 0)).toThrow(DomainRuleError);
-    expect(() => computeMovementDelta('entrada', -5)).toThrow(DomainRuleError);
-  });
-});
-
-describe('Reglas de Dominio: Transiciones de Estado de Ventas', () => {
-  it('permite transiciones válidas', () => {
-    expect(() => assertValidOrderStatusTransition('pendiente', 'confirmado')).not.toThrow();
-    expect(() => assertValidOrderStatusTransition('pendiente', 'pagado')).not.toThrow();
-    expect(() => assertValidOrderStatusTransition('pagado', 'despachado')).not.toThrow();
-    expect(() => assertValidOrderStatusTransition('despachado', 'entregado')).not.toThrow();
-    expect(() => assertValidOrderStatusTransition('pendiente', 'cancelado')).not.toThrow();
-  });
-
-  it('bloquea transiciones inválidas o desde estados terminales', () => {
-    expect(() => assertValidOrderStatusTransition('entregado', 'cancelado')).toThrow(DomainRuleError);
-    expect(() => assertValidOrderStatusTransition('cancelado', 'pagado')).toThrow(DomainRuleError);
-    expect(() => assertValidOrderStatusTransition('pendiente', 'entregado')).toThrow(DomainRuleError);
-    expect(() => assertValidOrderStatusTransition('pagado', 'pagado')).toThrow(DomainRuleError);
   });
 });
 

@@ -68,16 +68,6 @@ export interface StoreSettingsEntity {
   readonly updated_at: string;
 }
 
-export interface UpdateStoreSettingsInput {
-  readonly free_shipping_threshold: number;
-  readonly free_shipping_enabled: boolean;
-  readonly currency: string;
-  readonly bcv_rate: number;
-  readonly show_bs_prices: boolean;
-  readonly payment_accounts: PaymentAccountsConfig;
-}
-
 export interface SettingsRepositoryPort {
   getSettings(): Promise<StoreSettingsEntity>;
-  updateSettings(input: UpdateStoreSettingsInput, actorUserId: number): Promise<StoreSettingsEntity>;
 }

@@ -1,21 +1,21 @@
-# Arquitectura del Sistema: Tienda Online + CRM
+# Arquitectura del Sistema: Tienda Online (Integrada con SVA Online)
 
 ## 1. Visión General
 
-El sistema se divide en tres aplicaciones desacopladas dentro de carpetas independientes, respaldadas por un motor relacional MariaDB:
+El sistema consta de dos aplicaciones desacopladas dentro de carpetas independientes, respaldadas por la base de datos MariaDB compartida con **SVA Online** (`../sva_online`):
 
 - **`tienda/`**: Tienda online pública especializada en **refrigeración vehicular** (compresores A/C, condensadores, evaporadores, gases refrigerantes, aceites PAG/POE, válvulas de expansión, filtros deshidratadores) y **productos variados para vehículos** (iluminación LED, cuidado automotriz, accesorios de interior y exterior).
-- **`crm/`**: Panel administrativo para el equipo interno donde se gestionan **ventas/pedidos**, **control de inventario (stock y kardex)**, **clientes** y el **carrusel de banners** que se muestra en la portada de la tienda.
-- **`backend/`**: API REST stateless en Node.js + TypeScript que centraliza las reglas de negocio bajo **DDD (Domain-Driven Design)** y arquitectura **Hexagonal (Ports & Adapters)**.
+- **`backend/`**: API REST stateless en Node.js + TypeScript que centraliza las reglas de negocio de la tienda online bajo **DDD (Domain-Driven Design)** y arquitectura **Hexagonal (Ports & Adapters)**.
+- **`SVA Online` (`../sva_online`)**: ERP & POS donde el equipo interno gestiona **ventas/pedidos**, **control de inventario (stock y kardex)**, **clientes**, **banners** y **configuración de la tienda**.
 - **`database/`**: Migraciones SQL y configuración de permisos de mínimo privilegio (PoLP) para **MariaDB**.
 
 ```mermaid
 flowchart LR
     Cliente["Cliente Web (Navegador)"] --> Tienda["tienda/ (React + Vite)"]
-    Equipo["Equipo Interno (Admin / Vendedor / Almacén)"] --> CRM["crm/ (React + Vite)"]
-    Tienda -- "HTTP JSON /api/v1/store/*" --> API["backend/ (API REST Node.js + TS)"]
-    CRM -- "HTTP JSON + JWT /api/v1/crm/*" --> API
-    API -- "SQL Parametrizado (PoLP: SELECT/INSERT/UPDATE)" --> DB[("MariaDB: tienda_crm")]
+    Equipo["Equipo Interno (Admin / Vendedor / Almacén)"] --> SVA["SVA Online (ERP / POS)"]
+    Tienda -- "HTTP JSON /api/v1/store/* + /api/v1/auth/*" --> API["backend/ (API REST Node.js + TS)"]
+    API -- "SQL Parametrizado (PoLP: SELECT/INSERT/UPDATE)" --> DB[("MariaDB (SVA Online)")]
+    SVA -- "Gestión directa ERP/POS" --> DB
 ```
 
 ---
@@ -30,21 +30,20 @@ Cada módulo de negocio se organiza en tres capas estrictas:
 | Módulo | Responsabilidad Principal | Consumidores |
 | :--- | :--- | :--- |
 | `health` | Probes `/health/live` (proceso vivo) y `/health/ready` (conectividad a MariaDB). | Infraestructura / Monitoreo |
-| `auth` | Login, refresh tokens rotativos en DB, JWT stateless, RBAC (`admin`, `vendedor`, `almacen`, `cliente`). | `crm/`, `tienda/` |
-| `catalog` | Categorías (jerárquicas o planas) y productos (refrigeración vehicular + accesorios, SKU, compatibilidad vehicular, precio, atributos técnicos). | `tienda/`, `crm/` |
-| `banners` | Gestión de slides del carrusel principal (imagen, título, texto destacado, subtítulo, CTA, orden, vigencia por fechas, estado activo). | `crm/` (CRUD), `tienda/` (lectura pública) |
-| `inventory` | Control de stock actual, stock mínimo, alertas de reposición y kardex de movimientos (`entrada`, `salida_venta`, `ajuste_positivo`, `ajuste_negativo`, `devolucion`). | `crm/`, módulo `sales` |
-| `sales` | Creación idempotente de pedidos web y ventas en mostrador/CRM, transiciones de estado (`pendiente` -> `confirmado` -> `pagado` -> `despachado` -> `entregado` / `cancelado`), reserva/descuento atómico de inventario. | `tienda/`, `crm/` |
-| `customers` | Directorio de clientes, datos fiscales/envío, historial de pedidos y notas de seguimiento comercial. | `crm/`, `tienda/` |
+| `auth` | Registro de clientes, login, refresh tokens rotativos en DB, JWT stateless y perfil `/auth/me`. | `tienda/` |
+| `catalog` | Categorías y productos (refrigeración vehicular + accesorios, SKU, compatibilidad vehicular, precio, atributos técnicos). | `tienda/` |
+| `banners` | Lectura pública de slides activos del carrusel principal (gestionados desde SVA Online). | `tienda/` |
+| `marketplace` | Tiendas públicas, registro de tienda vendedora, Q&A, reseñas verificadas y mensajería comprador-tienda. | `tienda/` |
+| `sales` | Creación idempotente de pedidos web (`POST /api/v1/store/orders`) y descuento atómico de inventario en tablas SVA. | `tienda/` |
+| `settings` | Lectura pública de parámetros configurables en SVA Online (envío gratis, moneda, tasa BCV, cuentas de pago). | `tienda/` |
 
 ---
 
-## 3. Flujo Crítico: Carrusel de Banners (CRM -> Tienda)
+## 3. Flujo Crítico: Carrusel de Banners (SVA Online -> Tienda)
 
-1. Un usuario con rol `admin` crea, edita, reordena o activa/desactiva un banner desde `crm/` mediante `/api/v1/crm/banners`.
-2. `backend/` valida los datos en frontera (URL de imagen, fechas de vigencia `starts_at`/`ends_at`, orden `display_order`) y persiste el cambio en `banners`.
-3. Al abrir la portada en `tienda/`, esta consulta `GET /api/v1/store/banners`.
-4. El backend devuelve únicamente los banners con `is_active = 1`, `deleted_at IS NULL` y cuya fecha actual esté dentro de `[starts_at, ends_at]`, ordenados ascendentemente por `display_order`.
+1. Un administrador gestiona los banners directamente desde **SVA Online** en la base de datos compartida.
+2. Al abrir la portada en `tienda/`, esta consulta `GET /api/v1/store/banners`.
+3. El backend devuelve únicamente los banners activos (`is_active = 1`, `deleted_at IS NULL`) y dentro de su ventana `[starts_at, ends_at]`, ordenados ascendentemente por `display_order`.
 
 ---
 
@@ -52,7 +51,7 @@ Cada módulo de negocio se organiza en tres capas estrictas:
 
 ```mermaid
 sequenceDiagram
-    participant Client as Tienda / CRM
+    participant Client as Tienda
     participant API as Backend API
     participant DB as MariaDB (ACID)
 
@@ -64,11 +63,11 @@ sequenceDiagram
         API-->>Client: Respuesta original (sin duplicar orden ni stock)
     else Nueva operación
         API->>DB: BEGIN TRANSACTION
-        API->>DB: SELECT stock_quantity FROM products FOR UPDATE
+        API->>DB: SELECT stock_actual FROM productos FOR UPDATE
         API->>API: Verificar invariante de stock suficiente
-        API->>DB: INSERT orders + order_items
-        API->>DB: UPDATE products SET stock_quantity = stock_quantity - qty
-        API->>DB: INSERT inventory_movements (tipo: salida_venta)
+        API->>DB: INSERT pedidos + pedidos_detalles
+        API->>DB: UPDATE productos SET stock_actual = stock_actual - qty
+        API->>DB: INSERT inventario_movimientos (tipo: salida)
         API->>DB: INSERT idempotency_keys (status_code, response_body)
         API->>DB: COMMIT
         API-->>Client: 201 Created { status: "success", data, message }
@@ -79,8 +78,8 @@ sequenceDiagram
 
 ## 5. Principios de Seguridad y Resiliencia Aplicados
 
-1. **Zero Trust & Deny by Default:** Todas las rutas `/api/v1/crm/*` exigen JWT válido y autorización explícita por rol. Las rutas públicas se limitan a lectura de catálogo/categorías/banners y creación de órdenes de cliente.
-2. **Principle of Least Privilege (PoLP):** La API se conecta a MariaDB con `tienda_crm_app`, usuario restringido únicamente a `SELECT, INSERT, UPDATE` sobre `tienda_crm.*` (sin `DROP`, `ALTER`, `DELETE` físico ni acceso a otros esquemas).
+1. **Zero Trust & Deny by Default:** Las rutas autenticadas (`/api/v1/auth/me`, `/api/v1/store/my/orders`, Q&A y reseñas) exigen JWT válido. Las rutas públicas se limitan a lectura de catálogo/categorías/banners/configuración y creación de órdenes de cliente.
+2. **Principle of Least Privilege (PoLP):** La API se conecta a MariaDB con un usuario restringido únicamente a `SELECT, INSERT, UPDATE` (sin `DROP`, `ALTER`, `DELETE` físico).
 3. **Defense in Depth:** Proxy/rate-limit -> Cabeceras seguras (HSTS, CSP, `X-Content-Type-Options`) -> Validación tipada de entrada -> Consultas preparadas parametrizadas -> Transacciones ACID y restricciones `CHECK`/`FK` en DB.
 4. **Database as Storage, not Business Logic:** Toda la lógica de validación de estados, cálculos de totales y reglas de descuento vive en TypeScript dentro de `backend/src/modules/*/domain` y `application`.
 5. **Observabilidad:** Cada petición recibe un `X-Request-Id` que viaja en todos los logs JSON estructurados y se devuelve en cabecera de respuesta para correlación.

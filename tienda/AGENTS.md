@@ -1,7 +1,7 @@
 # Reglas de Capa: Frontend Tienda Online (`tienda/`)
 
 - **Alcance permitido:** Exclusivamente `tienda/`.
-- **Prohibido:** Modificar archivos dentro de `backend/`, `database/` o `crm/`. Si un componente necesita un dato que la API aún no expone, documentar la solicitud o usar un mock tipado alineado a `docs/api-contracts.md` sin tocar el backend.
+- **Prohibido:** Modificar archivos dentro de `backend/` o `database/`. Si un componente necesita un dato que la API aún no expone, documentar la solicitud o usar un mock tipado alineado a `docs/api-contracts.md` sin tocar el backend.
 - **Lineamientos de UI y UX:**
   - Inspiración visual obligatoria en `IU DESING/3cd2fbabf373bfa7c041f346ff0b5308.jpg` y `docs/design-system.md` (alternancia de secciones oscuras `#0B0D11` y blancas `#FFFFFF` con acento rojo automotriz `#E51A2E`).
   - **Mobile-First:** Estilos base pensados para móvil, expandiendo con `@media (min-width: ...)`.

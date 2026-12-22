@@ -1,8 +1,4 @@
-import type {
-  SettingsRepositoryPort,
-  StoreSettingsEntity,
-  UpdateStoreSettingsInput,
-} from '../domain/settings.repository.js';
+import type { SettingsRepositoryPort } from '../domain/settings.repository.js';
 
 export class SettingsService {
   constructor(private readonly settingsRepo: SettingsRepositoryPort) {}
@@ -17,13 +13,5 @@ export class SettingsService {
       show_bs_prices: s.show_bs_prices,
       payment_accounts: s.payment_accounts,
     };
-  }
-
-  getForCrm(): Promise<StoreSettingsEntity> {
-    return this.settingsRepo.getSettings();
-  }
-
-  updateForCrm(input: UpdateStoreSettingsInput, actorUserId: number): Promise<StoreSettingsEntity> {
-    return this.settingsRepo.updateSettings(input, actorUserId);
   }
 }

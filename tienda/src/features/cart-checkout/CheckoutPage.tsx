@@ -520,14 +520,14 @@ export function CheckoutPage() {
               </div>
             </fieldset>
 
-            {/* Datos de pago digital configurados en el CRM + subida de captura */}
+            {/* Datos de pago digital configurados en SVA Online + subida de captura */}
             {DIGITAL_METHODS.includes(paymentMethod) && (
               <div className="pay-digital-box">
                 <div className="pay-details">
                   <strong>Datos para realizar tu pago</strong>
                   {paymentMethod === 'pago_movil' && (
                     <ul>
-                      <li><span>Banco:</span> <b>{settings.payment_accounts.pago_movil.bank || 'Por configurar en CRM'}</b></li>
+                      <li><span>Banco:</span> <b>{settings.payment_accounts.pago_movil.bank || 'Por configurar en SVA Online'}</b></li>
                       <li>
                         <span>Teléfono:</span>
                         <b>{settings.payment_accounts.pago_movil.phone || '—'}</b>
@@ -554,7 +554,7 @@ export function CheckoutPage() {
 
                   {paymentMethod === 'transferencia' && (
                     <ul>
-                      <li><span>Banco:</span> <b>{settings.payment_accounts.transferencia.bank || 'Por configurar en CRM'}</b> ({settings.payment_accounts.transferencia.account_type})</li>
+                      <li><span>Banco:</span> <b>{settings.payment_accounts.transferencia.bank || 'Por configurar en SVA Online'}</b> ({settings.payment_accounts.transferencia.account_type})</li>
                       <li>
                         <span>Cuenta:</span>
                         <b className="mono">{settings.payment_accounts.transferencia.account_number || '—'}</b>
@@ -583,7 +583,7 @@ export function CheckoutPage() {
                     <ul>
                       <li>
                         <span>Correo Zelle:</span>
-                        <b>{settings.payment_accounts.zelle.email || 'Por configurar en CRM'}</b>
+                        <b>{settings.payment_accounts.zelle.email || 'Por configurar en SVA Online'}</b>
                         {settings.payment_accounts.zelle.email && (
                           <button type="button" className={`copy-btn ${copiedField === 'zl-mail' ? 'is-copied' : ''}`} onClick={() => copyValue('zl-mail', settings.payment_accounts.zelle.email)}>
                             {copiedField === 'zl-mail' ? <Check size={12} /> : <Copy size={12} />} {copiedField === 'zl-mail' ? 'Copiado' : 'Copiar'}
@@ -600,7 +600,7 @@ export function CheckoutPage() {
                     <ul>
                       <li>
                         <span>Binance Pay ID:</span>
-                        <b className="mono">{settings.payment_accounts.binance.pay_id || 'Por configurar en CRM'}</b>
+                        <b className="mono">{settings.payment_accounts.binance.pay_id || 'Por configurar en SVA Online'}</b>
                         {settings.payment_accounts.binance.pay_id && (
                           <button type="button" className={`copy-btn ${copiedField === 'bn-id' ? 'is-copied' : ''}`} onClick={() => copyValue('bn-id', settings.payment_accounts.binance.pay_id)}>
                             {copiedField === 'bn-id' ? <Check size={12} /> : <Copy size={12} />} {copiedField === 'bn-id' ? 'Copiado' : 'Copiar'}

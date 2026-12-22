@@ -1,6 +1,6 @@
 # Contrato de Datos Inmutable — API REST v1
 
-> **Regla de Gobernanza (Sección 7.2):** Este documento es la fuente única de verdad entre `backend/`, `tienda/` y `crm/`. Ninguna clave existente puede renombrarse o eliminarse sin versionar el endpoint (`/api/v2`).
+> **Regla de Gobernanza (Sección 7.2):** Este documento es la fuente única de verdad entre `backend/` y `tienda/`. Ninguna clave existente puede renombrarse o eliminarse sin versionar el endpoint (`/api/v2`).
 
 ## 1. Convenciones Globales
 
@@ -8,8 +8,8 @@
 - **Content-Type:** `application/json; charset=utf-8`.
 - **Cabeceras estándar:**
   - `X-Request-Id`: UUID v4 (generado por el cliente o por el servidor; siempre devuelto en la respuesta).
-  - `Authorization: Bearer <access_token>`: obligatorio en todos los endpoints `/api/v1/crm/*` y `/api/v1/auth/me`.
-  - `Idempotency-Key: <uuid-v4>`: obligatorio en operaciones críticas de escritura (`POST /api/v1/store/orders`, `POST /api/v1/crm/sales`, `POST /api/v1/crm/inventory/movements`).
+  - `Authorization: Bearer <access_token>`: obligatorio en endpoints autenticados (`/api/v1/auth/me`, `/api/v1/store/my/orders`, Q&A y reseñas).
+  - `Idempotency-Key: <uuid-v4>`: obligatorio en operaciones críticas de escritura (`POST /api/v1/store/orders`).
 
 ### Formato de Respuesta JSON Estándar
 
@@ -125,7 +125,7 @@
 
 ## 4. Endpoints Públicos de la Tienda (`/api/v1/store`)
 
-### 4.1 Carrusel de Banners (Alimentado desde el CRM)
+### 4.1 Carrusel de Banners (Alimentado desde SVA Online)
 #### `GET /api/v1/store/banners`
 - Devuelve los banners activos, dentro de su ventana de vigencia (`starts_at <= NOW() <= ends_at` si están definidos) y ordenados por `display_order ASC`.
 - **Response `200`:**
@@ -301,108 +301,9 @@
 - Acepta `Authorization: Bearer <token>` (dueño del pedido) o body `{ tracking_token?, contact? }`.
 - **Códigos:** `200`, `400`, `403`, `404`, `429`.
 
----
-
-## 5. Endpoints Administrativos del CRM (`/api/v1/crm`)
-
-> Todos requieren `Authorization: Bearer <access_token>` y verificación RBAC (`deny by default`).
-
-### 5.1 Dashboard KPIs
-#### `GET /api/v1/crm/dashboard/summary`
-- **Roles:** `admin`, `vendedor`, `almacen`.
-- **Query:** `?from=YYYY-MM-DD&to=YYYY-MM-DD`.
-- **Data:** `total_sales_amount`, `orders_count`, `pending_orders_count`, `low_stock_products_count`, `active_banners_count`, `top_selling_products`, `recent_orders`.
-
-### 5.2 Gestión del Carrusel de Banners (Controla `tienda/`)
-- **Roles:** `admin` (lectura permitida también a `vendedor`).
-
-| Método | Ruta | Descripción | Códigos |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/crm/banners` | Lista todos los banners (activos e inactivos) ordenados por `display_order`. | `200`, `401`, `403` |
-| `POST` | `/api/v1/crm/banners` | Crea un nuevo slide para el carrusel de la tienda. | `201`, `400`, `401`, `403` |
-| `PUT` | `/api/v1/crm/banners/:banner_id` | Actualiza textos, imagen, CTA, orden o vigencia del banner. | `200`, `400`, `404` |
-| `PATCH` | `/api/v1/crm/banners/:banner_id/status` | Activa o desactiva un banner (`{ "is_active": true \| false }`). | `200`, `400`, `404` |
-| `PATCH` | `/api/v1/crm/banners/reorder` | Reordena slides en lote (`{ "ordered_banner_ids": [3, 1, 2] }`). | `200`, `400`, `422` |
-| `PATCH` | `/api/v1/crm/banners/:banner_id/archive` | Soft-delete (`deleted_at = NOW()`, `is_active = 0`). | `200`, `404` |
-
-**Payload de creación/edición de Banner:**
-```json
-{
-  "badge_text": "REFRIGERACIÓN VEHICULAR PRO",
-  "title": "Potencia el Frío de",
-  "highlight_text": "Tu Vehículo",
-  "subtitle": "Compresores, condensadores y repuestos A/C con garantía.",
-  "image_url": "/media/banners/hero-ac-pro.webp",
-  "image_alt": "Sistema de aire acondicionado vehicular",
-  "cta_label": "Ver Compresores",
-  "cta_url": "/catalogo?categoria=compresores-ac",
-  "display_order": 1,
-  "is_active": true,
-  "starts_at": null,
-  "ends_at": null
-}
-```
-
-### 5.3 Categorías y Productos (Inventario Maestro)
-- **Roles:** `admin`, `almacen` (lectura permitida a `vendedor`).
-
-| Método | Ruta | Descripción | Códigos |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/crm/categories` | Lista todas las categorías con conteo de productos. | `200` |
-| `POST` | `/api/v1/crm/categories` | Crea una categoría. | `201`, `400`, `409` |
-| `PUT` | `/api/v1/crm/categories/:category_id` | Edita una categoría. | `200`, `400`, `404`, `409` |
-| `GET` | `/api/v1/crm/products` | Lista paginada con costo unitario, precio, stock actual y stock mínimo. | `200` |
-| `POST` | `/api/v1/crm/products` | Crea producto con especificaciones técnicas A/C y stock inicial. | `201`, `400`, `409` |
-| `PUT` | `/api/v1/crm/products/:product_id` | Actualiza datos comerciales y técnicos del producto (el stock se modifica vía movimientos). | `200`, `400`, `404`, `409` |
-| `PATCH` | `/api/v1/crm/products/:product_id/status` | Activa o desactiva producto en la tienda (`{ "is_active": boolean }`). | `200`, `404` |
-
-### 5.4 Control de Inventario y Kardex
-- **Roles:** `admin`, `almacen`.
-
-| Método | Ruta | Descripción | Códigos |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/crm/inventory/alerts` | Lista productos donde `stock_quantity <= min_stock_threshold`. | `200` |
-| `GET` | `/api/v1/crm/inventory/movements` | Historial/kardex paginado filtrable por `product_id`, `movement_type`, `from`, `to`. | `200` |
-| `POST` | `/api/v1/crm/inventory/movements` | Registra entrada, salida manual, ajuste o devolución. **Requiere `Idempotency-Key`.** | `201`, `400`, `409`, `422` |
-
-**Payload de `POST /api/v1/crm/inventory/movements`:**
-```json
-{
-  "product_id": 101,
-  "movement_type": "entrada",
-  "quantity": 10,
-  "unit_cost": 165.00,
-  "reference_code": "COMPRA-2026-089",
-  "notes": "Reposición lote Denso noviembre"
-}
-```
-Valores válidos de `movement_type`: `entrada`, `salida_manual`, `ajuste_positivo`, `ajuste_negativo`, `devolucion`.
-
-### 5.5 Gestión de Ventas y Pedidos
-- **Roles:** `admin`, `vendedor` (lectura/despacho para `almacen`).
-
-| Método | Ruta | Descripción | Códigos |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/crm/sales` | Lista pedidos web y ventas directas con filtros (`order_status`, `sales_channel`, `from`, `to`, `q`). | `200` |
-| `GET` | `/api/v1/crm/sales/:order_id` | Detalle completo de la venta, líneas de productos, cliente e historial. | `200`, `404` |
-| `POST` | `/api/v1/crm/sales` | Registra venta directa desde el CRM (canal `crm_mostrador` o `crm_whatsapp`). **Requiere `Idempotency-Key`.** | `201`, `400`, `409`, `422` |
-| `PATCH` | `/api/v1/crm/sales/:order_id/status` | Transición de estado de venta. Si pasa a `cancelado`, revierte stock mediante movimiento `devolucion` en la misma transacción ACID. | `200`, `400`, `404`, `422` |
-
-Estados permitidos de `order_status`: `pendiente`, `confirmado`, `pagado`, `despachado`, `entregado`, `cancelado`.
-
-### 5.6 Clientes CRM
-- **Roles:** `admin`, `vendedor`.
-
-| Método | Ruta | Descripción | Códigos |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/crm/customers` | Lista paginada con búsqueda por nombre, teléfono, documento o correo. | `200` |
-| `GET` | `/api/v1/crm/customers/:customer_id` | Perfil del cliente + resumen de ventas y vehículos registrados. | `200`, `404` |
-| `POST` | `/api/v1/crm/customers` | Crea un cliente desde el CRM. | `201`, `400`, `409` |
-| `PUT` | `/api/v1/crm/customers/:customer_id` | Actualiza datos de contacto, dirección y notas comerciales. | `200`, `400`, `404`, `409` |
-
 ### 4.5 Configuración Pública de la Tienda (`/api/v1/store/settings`)
 #### `GET /api/v1/store/settings`
-- Devuelve parámetros públicos configurables desde el CRM (como el umbral de envío gratis).
+- Devuelve parámetros públicos configurables desde SVA Online (como el umbral de envío gratis, moneda, tasa BCV, `whatsapp_phone`, `shipping_agencies[]` y `payment_accounts`).
 - **Response `200`:**
   ```json
   {
@@ -418,45 +319,20 @@ Estados permitidos de `order_status`: `pendiente`, `confirmado`, `pagado`, `desp
   }
   ```
 
-### 5.7 Configuración de la Tienda desde CRM (`/api/v1/crm/settings`)
-- **Roles:** lectura (`admin`, `vendedor`, `almacen`), actualización (`admin`).
-
-| Método | Ruta | Descripción | Códigos |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/crm/settings` | Obtiene la configuración actual de envío gratis, moneda y tasa BCV. | `200`, `401`, `403` |
-| `PUT` | `/api/v1/crm/settings` | Actualiza `free_shipping_threshold`, `free_shipping_enabled`, `currency`, `bcv_rate` y `show_bs_prices`. | `200`, `400`, `401`, `403` |
-
-### 5.3.1 Campos de Modelo y Estructura de Precios/Costos en Productos CRM
-Los endpoints `GET /api/v1/crm/products`, `POST /api/v1/crm/products` y `PUT /api/v1/crm/products/:product_id` incluyen además:
-- `model_name` (`string | null`): modelo del producto o aplicación vehicular.
-- `profit_margin_pct` (`number >= 0`): porcentaje de utilidad sobre costo.
-- `tax_rate_pct` (`number >= 0`): porcentaje de impuesto aplicado.
-- `cost_price` (`number >= 0`): costo unitario.
-- `sale_price` (`number >= 0`): PVP final (`cost_price * (1 + profit_margin_pct/100) * (1 + tax_rate_pct/100)`).
-
-### 5.8 Métodos de Pago Digitales y Comprobante de Pago
-- `store_settings` incluye `payment_accounts` con la configuración de:
-  - `pago_movil`: `{ enabled, bank, phone, document_id, holder_name }`
-  - `transferencia`: `{ enabled, bank, account_number, account_type, document_id, holder_name }`
-  - `zelle`: `{ enabled, email, holder_name }`
-  - `binance`: `{ enabled, pay_id, email, holder_name }`
-- `POST /api/v1/store/orders` acepta `payment_method` en `efectivo | transferencia | tarjeta | pago_movil | zelle | binance | otro`, `delivery_type` (`delivery | retira_tienda`), `shipping_agency`, `payment_reference` y `payment_receipt_data` (Data URL JPEG/PNG/WebP, máx. 2.5 MB). Para métodos digitales exige `payment_receipt_data` o `payment_reference`. Devuelve `tracking_token`, `delivery_fee` y `shipping_agency`.
-- `GET /api/v1/store/products` soporta filtros `brand`, `vehicle`, `store_slug`, `product_line`, `featured`, `in_stock`, `min_price`, `max_price` y ordenamientos reales; `GET /api/v1/store/products/:slug` incluye `related_products[]`.
-- `GET /api/v1/store/settings` incluye `whatsapp_phone`, `shipping_agencies[]` y estado activo real de `metodos_pago`.
-- `GET /api/v1/crm/sales/:order_id` devuelve `payment_receipt_data` para revisión en el CRM.
+> **Nota de arquitectura:** La gestión administrativa (dashboard, inventario, ventas, clientes, banners y configuración) se realiza directamente desde **SVA Online** (`../sva_online`).
 
 ---
 
-## 6. Marketplace SaaS Multi-Tienda, Q&A, Mensajería y Reseñas (v1.1)
+## 5. Marketplace SaaS Multi-Tienda, Q&A, Mensajería y Reseñas (v1.1)
 
-### 6.1 Tiendas Públicas y Registro de Vendedor (`/api/v1/store/stores`)
+### 5.1 Tiendas Públicas y Registro de Vendedor (`/api/v1/store/stores`)
 | Método | Ruta | Descripción | Códigos |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/store/stores` | Lista tiendas activas del marketplace con reputación (`rating_average`, `rating_count`, `sales_count`). | `200` |
 | `GET` | `/api/v1/store/stores/:slug` | Perfil público de una tienda y sus productos activos. | `200`, `404` |
 | `POST` | `/api/v1/store/stores/register` | Registro público SaaS: crea una nueva tienda + usuario dueño (`role: admin`, `store_id`) y devuelve tokens JWT. | `201`, `400`, `409`, `422` |
 
-### 6.2 Detalle de Producto, Galería Multi-Foto, Q&A y Reseñas
+### 5.2 Detalle de Producto, Galería Multi-Foto, Q&A y Reseñas
 | Método | Ruta | Descripción | Códigos |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/store/products/:slug` | Incluye `images[]` (galería multi-foto), `store` (resumen de tienda vendedora), `questions[]` (Q&A público) y `reviews[]` (reseñas verificadas). | `200`, `404` |
@@ -465,23 +341,8 @@ Los endpoints `GET /api/v1/crm/products`, `POST /api/v1/crm/products` y `PUT /ap
 | `GET` | `/api/v1/store/products/:product_id/reviews` | Lista reseñas verificadas del producto con resumen de estrellas y atención de tienda. | `200`, `404` |
 | `POST` | `/api/v1/store/products/:product_id/reviews` | Cliente que compró el producto publica reseña verificada (`order_number`, `customer_email_or_phone`, `product_rating` 1-5, `seller_rating` 1-5, `title`, `comment`). | `201`, `400`, `403`, `404`, `409` |
 
-### 6.3 Seguimiento y Chat Privado de Pedido (Comprador ↔ Tienda)
+### 5.3 Seguimiento y Chat Privado de Pedido (Comprador ↔ Tienda)
 | Método | Ruta | Descripción | Códigos |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/store/orders/:order_number/messages?contact=...` | Lista mensajes del pedido verificando número de orden + teléfono/correo del comprador. | `200`, `403`, `404` |
 | `POST` | `/api/v1/store/orders/:order_number/messages` | Comprador envía mensaje privado a la tienda del pedido. | `201`, `400`, `403`, `404` |
-
-### 6.4 Gestión Multi-Tienda, Fotos, Preguntas, Chat y Reseñas en CRM (`/api/v1/crm`)
-> Todas las operaciones del CRM se aíslan automáticamente por `user.store_id` cuando el usuario pertenece a una tienda (`store_id != null`).
-
-| Método | Ruta | Descripción | Códigos |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/crm/uploads/images` | Sube imagen (Base64/Data URL hasta 3 MB) y devuelve `{ url }` en `/media/uploads/...`. | `201`, `400`, `401` |
-| `GET` | `/api/v1/crm/stores/me` | Obtiene perfil de la tienda actual (o lista de tiendas si es super-admin). | `200`, `401` |
-| `PUT` | `/api/v1/crm/stores/me` | Actualiza nombre, descripción, ciudad, teléfono, logo y banner de la tienda. | `200`, `400`, `401` |
-| `GET` | `/api/v1/crm/questions` | Lista preguntas de clientes dirigidas a los productos de la tienda. | `200`, `401` |
-| `POST` | `/api/v1/crm/questions/:question_id/answer` | Tienda responde una pregunta (`{ answer_text }`). | `200`, `400`, `404` |
-| `GET` | `/api/v1/crm/sales/:order_id/messages` | Lee chat privado de un pedido de la tienda. | `200`, `404` |
-| `POST` | `/api/v1/crm/sales/:order_id/messages` | Tienda envía mensaje al comprador del pedido. | `201`, `400`, `404` |
-| `GET` | `/api/v1/crm/reviews` | Lista reseñas recibidas por productos de la tienda. | `200`, `401` |
-| `POST` | `/api/v1/crm/reviews/:review_id/reply` | Tienda responde públicamente una reseña (`{ seller_reply }`). | `200`, `400`, `404` |

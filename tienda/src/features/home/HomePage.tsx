@@ -21,7 +21,7 @@ import { HeroCarousel } from './HeroCarousel';
 const TRUST_BENEFITS = [
   { Icon: Truck, title: 'Envíos nacionales', sub: 'Seguimiento por orden' },
   { Icon: ShieldCheck, title: 'Pagos seguros', sub: 'Idempotencia y respaldo' },
-  { Icon: Snowflake, title: 'Stock en tiempo real', sub: 'Conectado al CRM' },
+  { Icon: Snowflake, title: 'Stock en tiempo real', sub: 'Conectado a SVA Online' },
   { Icon: Award, title: 'Tiendas verificadas', sub: 'Garantía directa' },
 ] as const;
 
@@ -203,9 +203,9 @@ export function HomePage() {
           muted
           playsInline
           preload="auto"
-          poster="/media/home-bg-poster.jpg"
+          poster="/media/home-bg-poster.jpg?v=2"
         >
-          <source src="/media/home-bg.mp4" type="video/mp4" />
+          <source src="/media/home-bg.mp4?v=2" type="video/mp4" />
         </video>
         <div className="amz-home-bg__veil" />
       </div>

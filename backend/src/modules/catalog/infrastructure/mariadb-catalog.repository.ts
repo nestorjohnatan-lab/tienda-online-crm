@@ -1,19 +1,15 @@
 import type { PaginatedData } from '../../../shared/contracts/api-response.js';
-import { dbPool, withTransaction } from '../../../shared/infrastructure/database/pool.js';
+import { dbPool } from '../../../shared/infrastructure/database/pool.js';
 import { computePopularityScore, normalizeSearchTerm } from '../domain/popularity-score.js';
 import type {
   CartValidationItem,
   CatalogRepositoryPort,
   CategoryEntity,
-  CreateProductInput,
-  CrmProductItem,
   ProductLine,
   StoreProductDetail,
   StoreProductQuery,
   StoreProductSummary,
   TrendingSearchTerm,
-  UpdateProductInput,
-  UpsertCategoryInput,
 } from '../domain/catalog.repository.js';
 
 function slugify(text: string): string {
@@ -106,56 +102,6 @@ export class MariaDbCatalogRepository implements CatalogRepositoryPort {
     )) as SvaCategoryRow[];
 
     return rows.map((r) => this.mapCategory(r));
-  }
-
-  async listCrmCategories(): Promise<readonly CategoryEntity[]> {
-    const rows = (await dbPool.query(
-      `SELECT c.id, c.nombre, c.descripcion, c.icono, NULL AS imagen, c.estado,
-              COUNT(p.id) AS active_products_count
-         FROM categorias c
-         LEFT JOIN productos p ON p.categoria_id = c.id
-        GROUP BY c.id
-        ORDER BY c.id ASC`,
-    )) as SvaCategoryRow[];
-
-    return rows.map((r) => this.mapCategory(r));
-  }
-
-  async createCategory(input: UpsertCategoryInput): Promise<CategoryEntity> {
-    const res = (await dbPool.query(
-      `INSERT INTO categorias (nombre, prefijo, descripcion, estado)
-       VALUES (?, ?, ?, ?)`,
-      [
-        input.name,
-        input.name.slice(0, 3).toUpperCase(),
-        input.description,
-        input.is_active ? 'activo' : 'inactivo',
-      ],
-    )) as { insertId: number };
-
-    const found = await this.findCategoryById(Number(res.insertId));
-    if (!found) throw new Error('Invariant broken: categoría creada no encontrada');
-    return found;
-  }
-
-  async updateCategory(
-    categoryId: number,
-    input: UpsertCategoryInput,
-  ): Promise<CategoryEntity | null> {
-    const res = (await dbPool.query(
-      `UPDATE categorias
-          SET nombre = ?, descripcion = ?, estado = ?
-        WHERE id = ?`,
-      [
-        input.name,
-        input.description,
-        input.is_active ? 'activo' : 'inactivo',
-        categoryId,
-      ],
-    )) as { affectedRows: number };
-
-    if (res.affectedRows === 0) return null;
-    return this.findCategoryById(categoryId);
   }
 
   async listStoreProducts(query: StoreProductQuery): Promise<PaginatedData<StoreProductSummary>> {
@@ -336,15 +282,39 @@ export class MariaDbCatalogRepository implements CatalogRepositoryPort {
   }
 
   async findStoreProductBySlug(slug: string): Promise<StoreProductDetail | null> {
-    const rows = (await dbPool.query(
+    const isNumericId = /^\d+$/.test(slug);
+    let rows = (await dbPool.query(
       `SELECT p.*, c.nombre AS categoria_nombre
          FROM productos p
          INNER JOIN categorias c ON c.id = p.categoria_id
-        WHERE (p.codigo = ? OR LOWER(p.nombre) LIKE ? OR p.id = ?)
+        WHERE (p.codigo = ? OR (? = 1 AND p.id = ?))
           AND p.estado = 'activo'
+          AND c.estado = 'activo'
         LIMIT 1`,
-      [slug.toUpperCase(), `%${slug.replace(/-/g, ' ')}%`, Number(slug) || 0],
+      [slug.toUpperCase(), isNumericId ? 1 : 0, isNumericId ? Number(slug) : 0],
     )) as SvaProductRow[];
+
+    if (rows.length === 0) {
+      const candidates = (await dbPool.query(
+        `SELECT p.id, p.nombre
+           FROM productos p
+           INNER JOIN categorias c ON c.id = p.categoria_id
+          WHERE p.estado = 'activo' AND c.estado = 'activo'`,
+      )) as { id: number; nombre: string }[];
+
+      const normalizedSlug = slug.toLowerCase();
+      const matched = candidates.find((item) => slugify(item.nombre) === normalizedSlug);
+      if (matched) {
+        rows = (await dbPool.query(
+          `SELECT p.*, c.nombre AS categoria_nombre
+             FROM productos p
+             INNER JOIN categorias c ON c.id = p.categoria_id
+            WHERE p.id = ?
+            LIMIT 1`,
+          [Number(matched.id)],
+        )) as SvaProductRow[];
+      }
+    }
 
     const row = rows[0];
     if (!row) return null;
@@ -394,183 +364,6 @@ export class MariaDbCatalogRepository implements CatalogRepositoryPort {
         },
       ],
     };
-  }
-
-  async listCrmProducts(params: {
-    store_id?: number | null;
-    q?: string | undefined;
-    product_line?: ProductLine | undefined;
-    low_stock_only?: boolean | undefined;
-    page: number;
-    page_size: number;
-  }): Promise<PaginatedData<CrmProductItem>> {
-    const conditions: string[] = ['1 = 1'];
-    const sqlParams: unknown[] = [];
-
-    if (params.store_id !== undefined && params.store_id !== null) {
-      conditions.push('p.store_id = ?');
-      sqlParams.push(params.store_id);
-    }
-    if (params.q) {
-      conditions.push('(p.nombre LIKE ? OR p.codigo LIKE ?)');
-      const like = `%${params.q}%`;
-      sqlParams.push(like, like);
-    }
-    if (params.low_stock_only) {
-      conditions.push('p.stock_actual <= p.stock_minimo');
-    }
-
-    const whereClause = conditions.join(' AND ');
-    const offset = (params.page - 1) * params.page_size;
-
-    const countRows = (await dbPool.query(
-      `SELECT COUNT(*) AS total FROM productos p WHERE ${whereClause}`,
-      sqlParams,
-    )) as { total: number }[];
-    const totalItems = Number(countRows[0]?.total ?? 0);
-
-    const rows = (await dbPool.query(
-      `SELECT p.*, c.nombre AS categoria_nombre
-         FROM productos p
-         LEFT JOIN categorias c ON c.id = p.categoria_id
-        WHERE ${whereClause}
-        ORDER BY p.id DESC
-        LIMIT ? OFFSET ?`,
-      [...sqlParams, params.page_size, offset],
-    )) as SvaProductRow[];
-
-    return {
-      items: rows.map((r) => this.mapCrmProduct(r)),
-      pagination: {
-        page: params.page,
-        page_size: params.page_size,
-        total_items: totalItems,
-        total_pages: Math.max(1, Math.ceil(totalItems / params.page_size)),
-      },
-    };
-  }
-
-  async createProduct(input: CreateProductInput, _actorUserId: number): Promise<CrmProductItem> {
-    const gallery = (input.gallery_urls ?? []).filter((u) => u.trim().length > 0);
-    const primaryThumbnail = input.thumbnail_url ?? gallery[0] ?? null;
-
-    const productId = await withTransaction(async (conn) => {
-      const res = (await conn.query(
-        `INSERT INTO productos
-          (codigo, nombre, descripcion, categoria_id, talla, color, imagen,
-           costo_usd, porcentaje_utilidad, porcentaje_iva, precio_usd, stock_actual, stock_minimo, estado)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          input.sku,
-          input.name,
-          input.description ?? input.short_description,
-          input.category_id,
-          input.vehicle_compatibility ?? 'Universal',
-          input.brand ?? 'OEM',
-          primaryThumbnail,
-          input.cost_price,
-          input.profit_margin_pct,
-          input.tax_rate_pct,
-          input.sale_price,
-          input.stock_quantity,
-          input.min_stock_threshold,
-          input.is_active ? 'activo' : 'inactivo',
-        ],
-      )) as { insertId: number };
-
-      const newId = Number(res.insertId);
-      if (input.stock_quantity > 0) {
-        await conn.query(
-          `INSERT INTO productos_depositos (producto_id, deposito_id, stock_actual)
-           VALUES (?, 1, ?)`,
-          [newId, input.stock_quantity],
-        );
-      }
-
-      return newId;
-    });
-
-    const found = await this.findCrmProductById(productId);
-    if (!found) throw new Error('Invariant broken: producto recién creado no encontrado');
-    return found;
-  }
-
-  async updateProduct(
-    productId: number,
-    input: UpdateProductInput,
-    _storeId?: number | null,
-  ): Promise<CrmProductItem | null> {
-    const gallery = input.gallery_urls ? input.gallery_urls.filter((u) => u.trim().length > 0) : undefined;
-    const primaryThumbnail = input.thumbnail_url ?? gallery?.[0] ?? null;
-
-    const res = (await dbPool.query(
-      `UPDATE productos
-          SET categoria_id = ?, codigo = ?, nombre = ?, descripcion = ?,
-              talla = ?, color = ?, imagen = ?, costo_usd = ?,
-              porcentaje_utilidad = ?, porcentaje_iva = ?, precio_usd = ?,
-              stock_minimo = ?, estado = ?
-        WHERE id = ?`,
-      [
-        input.category_id,
-        input.sku,
-        input.name,
-        input.description ?? input.short_description,
-        input.vehicle_compatibility,
-        input.brand,
-        primaryThumbnail,
-        input.cost_price,
-        input.profit_margin_pct,
-        input.tax_rate_pct,
-        input.sale_price,
-        input.min_stock_threshold,
-        input.is_active ? 'activo' : 'inactivo',
-        productId,
-      ],
-    )) as { affectedRows: number };
-
-    if (res.affectedRows === 0) return null;
-    return this.findCrmProductById(productId);
-  }
-
-  async updateProductStatus(
-    productId: number,
-    isActive: boolean,
-    _storeId?: number | null,
-  ): Promise<CrmProductItem | null> {
-    const res = (await dbPool.query(
-      `UPDATE productos SET estado = ? WHERE id = ?`,
-      [isActive ? 'activo' : 'inactivo', productId],
-    )) as { affectedRows: number };
-
-    if (res.affectedRows === 0) return null;
-    return this.findCrmProductById(productId);
-  }
-
-  private async findCategoryById(categoryId: number): Promise<CategoryEntity | null> {
-    const rows = (await dbPool.query(
-      `SELECT c.id, c.nombre, c.descripcion, c.icono, NULL AS imagen, c.estado,
-              COUNT(p.id) AS active_products_count
-         FROM categorias c
-         LEFT JOIN productos p ON p.categoria_id = c.id
-        WHERE c.id = ?
-        GROUP BY c.id`,
-      [categoryId],
-    )) as SvaCategoryRow[];
-    const row = rows[0];
-    return row ? this.mapCategory(row) : null;
-  }
-
-  private async findCrmProductById(productId: number): Promise<CrmProductItem | null> {
-    const rows = (await dbPool.query(
-      `SELECT p.*, c.nombre AS categoria_nombre
-         FROM productos p
-         LEFT JOIN categorias c ON c.id = p.categoria_id
-        WHERE p.id = ?
-        LIMIT 1`,
-      [productId],
-    )) as SvaProductRow[];
-    const row = rows[0];
-    return row ? this.mapCrmProduct(row) : null;
   }
 
   private async fetchGalleryMap(productIds: readonly number[]): Promise<Map<number, string[]>> {
@@ -649,23 +442,6 @@ export class MariaDbCatalogRepository implements CatalogRepositoryPort {
         isFeatured: inStock && soldCount > 0,
         inStock,
       }),
-    };
-  }
-
-  private mapCrmProduct(r: SvaProductRow, galleryUrls: readonly string[] = []): CrmProductItem {
-    const summary = this.mapStoreSummary(r);
-    const minStock = Number(r.stock_minimo);
-    return {
-      ...summary,
-      model_name: null,
-      description: r.descripcion ?? null,
-      cost_price: Number(r.costo_usd),
-      profit_margin_pct: Number(r.porcentaje_utilidad ?? 0),
-      tax_rate_pct: Number(r.porcentaje_iva ?? 0),
-      min_stock_threshold: minStock,
-      is_active: r.estado === 'activo',
-      is_low_stock: summary.stock_quantity <= minStock,
-      gallery_urls: galleryUrls.length > 0 ? galleryUrls : r.imagen ? [r.imagen] : [],
     };
   }
 }

@@ -75,25 +75,12 @@ export interface RegisterStoreTxInput {
 export interface MarketplaceRepositoryPort {
   listPublicStores(): Promise<StoreSummary[]>;
   getPublicStoreBySlug(slug: string): Promise<StoreSummary | null>;
-  getStoreById(storeId: number): Promise<StoreSummary | null>;
   findUserEmailExists(email: string): Promise<boolean>;
   findStoreSlugExists(slug: string): Promise<boolean>;
   registerStoreOwner(input: RegisterStoreTxInput): Promise<{
     user: { user_id: number; full_name: string; email: string; role: 'admin' | 'vendedor'; store_id: number };
     store: StoreSummary;
   }>;
-  updateStore(
-    storeId: number,
-    input: {
-      name: string;
-      description: string | null;
-      city: string | null;
-      phone: string | null;
-      email: string | null;
-      logo_url: string | null;
-      banner_url: string | null;
-    },
-  ): Promise<StoreSummary | null>;
 
   // Q&A
   getProductStoreId(productId: number): Promise<number | null>;
@@ -106,13 +93,6 @@ export interface MarketplaceRepositoryPort {
     customer_email: string | null;
     question_text: string;
   }): Promise<ProductQuestionRecord>;
-  listStoreQuestions(storeId: number | null, status?: string): Promise<ProductQuestionRecord[]>;
-  answerQuestion(
-    questionId: number,
-    storeId: number | null,
-    answeredBy: number,
-    answerText: string,
-  ): Promise<ProductQuestionRecord | null>;
 
   // Reviews
   listProductReviews(productId: number): Promise<ProductReviewRecord[]>;
@@ -125,12 +105,6 @@ export interface MarketplaceRepositoryPort {
     title: string | null;
     comment: string;
   }): Promise<ProductReviewRecord>;
-  listStoreReviews(storeId: number | null): Promise<ProductReviewRecord[]>;
-  replyToReview(
-    reviewId: number,
-    storeId: number | null,
-    sellerReply: string,
-  ): Promise<ProductReviewRecord | null>;
 
   // Order Messaging
   verifyBuyerOrderAccess(
@@ -139,7 +113,6 @@ export interface MarketplaceRepositoryPort {
     trackingToken?: string,
     authUserId?: number,
   ): Promise<{ order_id: number; store_id: number; customer_name: string } | null>;
-  verifySellerOrderAccess(orderId: number, storeId: number | null): Promise<{ order_id: number; store_id: number } | null>;
   listOrderMessages(orderId: number): Promise<OrderMessageRecord[]>;
   createOrderMessage(input: {
     order_id: number;

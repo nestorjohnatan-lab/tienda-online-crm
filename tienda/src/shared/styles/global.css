@@ -2302,7 +2302,7 @@ table td, table th, .tabular-nums { font-variant-numeric: tabular-nums; }
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  background: #0B192C url('/media/home-bg-poster.jpg') center / cover no-repeat;
+  background: #0B192C url('/media/home-bg-poster.jpg?v=2') center / cover no-repeat;
 }
 .amz-home-bg__video {
   width: 100%;

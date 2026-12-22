@@ -7,7 +7,6 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
   CORS_TIENDA_ORIGIN: z.string().url().default('http://localhost:5173'),
-  CORS_CRM_ORIGIN: z.string().url().default('http://localhost:5174'),
   CORS_EXTRA_ORIGINS: z.string().optional().default(''),
 
   UPLOADS_DIR: z.string().optional(),

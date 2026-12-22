@@ -1,11 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { okResponse } from '../../../shared/contracts/api-response.js';
-import { env } from '../../../shared/infrastructure/config/env.js';
 import {
   authenticateJwt,
   optionalAuthenticateJwt,
-  requireRoles,
   safeUrlSchema,
   validateBody,
   validateParams,
@@ -22,20 +20,8 @@ const productIdParamSchema = z.object({
   product_id: z.coerce.number().int().positive(),
 });
 
-const questionIdParamSchema = z.object({
-  question_id: z.coerce.number().int().positive(),
-});
-
-const reviewIdParamSchema = z.object({
-  review_id: z.coerce.number().int().positive(),
-});
-
 const orderNumberParamSchema = z.object({
   order_number: z.string().trim().min(3).max(40),
-});
-
-const orderIdParamSchema = z.object({
-  order_id: z.coerce.number().int().positive(),
 });
 
 const registerStoreSchema = z.object({
@@ -50,22 +36,8 @@ const registerStoreSchema = z.object({
   logo_url: safeUrlSchema.nullable().optional(),
 });
 
-const updateStoreSchema = z.object({
-  name: z.string().trim().min(2).max(140),
-  description: z.string().trim().max(1000).nullable().optional(),
-  city: z.string().trim().max(100).nullable().optional(),
-  phone: z.string().trim().max(40).nullable().optional(),
-  email: z.string().trim().email().max(190).nullable().optional(),
-  logo_url: safeUrlSchema.nullable().optional(),
-  banner_url: safeUrlSchema.nullable().optional(),
-});
-
 const askQuestionSchema = z.object({
   question_text: z.string().trim().min(5).max(600),
-});
-
-const answerQuestionSchema = z.object({
-  answer_text: z.string().trim().min(2).max(1000),
 });
 
 const createReviewSchema = z.object({
@@ -74,10 +46,6 @@ const createReviewSchema = z.object({
   seller_rating: z.coerce.number().int().min(1).max(5),
   title: z.string().trim().max(140).nullable().optional(),
   comment: z.string().trim().min(5).max(1000),
-});
-
-const replyReviewSchema = z.object({
-  seller_reply: z.string().trim().min(2).max(800),
 });
 
 const contactQuerySchema = z.object({
@@ -96,14 +64,6 @@ const buyerMessageSchema = z.object({
   tracking_token: z.string().trim().length(32).optional(),
   contact: z.string().trim().min(4).max(190).optional(),
   message_text: z.string().trim().min(1).max(1000),
-});
-
-const sellerMessageSchema = z.object({
-  message_text: z.string().trim().min(1).max(1000),
-});
-
-const uploadImageSchema = z.object({
-  data_url: z.string().min(20).max(4_500_000),
 });
 
 export function createStoreMarketplaceRouter(service: MarketplaceService): Router {
@@ -285,153 +245,6 @@ export function createStoreMarketplaceRouter(service: MarketplaceService): Route
           message_text: req.body.message_text,
         });
         res.status(201).json(okResponse(created, 'Mensaje enviado a la tienda'));
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
-
-  return router;
-}
-
-export function createCrmMarketplaceRouter(service: MarketplaceService): Router {
-  const router = Router();
-
-  router.post(
-    '/uploads/images',
-    requireRoles('admin', 'vendedor', 'almacen'),
-    validateBody(uploadImageSchema),
-    async (req, res, next) => {
-      try {
-        const result = await service.saveUploadedImageDataUrl(req.body.data_url);
-        res.status(201).json(okResponse(result, 'Imagen subida correctamente'));
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
-
-  router.get('/stores/me', requireRoles('admin', 'vendedor', 'almacen'), async (req, res, next) => {
-    try {
-      const data = await service.getMyStore(req.authUser!.store_id);
-      res.status(200).json(okResponse(data, 'Información de tienda obtenida'));
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.put(
-    '/stores/me',
-    requireRoles('admin'),
-    validateBody(updateStoreSchema),
-    async (req, res, next) => {
-      try {
-        const updated = await service.updateMyStore(req.authUser!.store_id, {
-          name: req.body.name,
-          description: req.body.description ?? null,
-          city: req.body.city ?? null,
-          phone: req.body.phone ?? null,
-          email: req.body.email ?? null,
-          logo_url: req.body.logo_url ?? null,
-          banner_url: req.body.banner_url ?? null,
-        });
-        res.status(200).json(okResponse(updated, 'Perfil de tienda actualizado'));
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
-
-  router.get('/questions', requireRoles('admin', 'vendedor'), async (req, res, next) => {
-    try {
-      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
-      const questions = await service.listStoreQuestions(req.authUser!.store_id, status);
-      res.status(200).json(okResponse(questions, 'Preguntas de clientes obtenidas'));
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.post(
-    '/questions/:question_id/answer',
-    requireRoles('admin', 'vendedor'),
-    validateParams(questionIdParamSchema),
-    validateBody(answerQuestionSchema),
-    async (req, res, next) => {
-      try {
-        const updated = await service.answerQuestion(
-          Number(req.params.question_id),
-          req.authUser!.store_id,
-          req.authUser!.user_id,
-          req.body.answer_text,
-        );
-        res.status(200).json(okResponse(updated, 'Respuesta publicada'));
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
-
-  router.get(
-    '/sales/:order_id/messages',
-    requireRoles('admin', 'vendedor', 'almacen'),
-    validateParams(orderIdParamSchema),
-    async (req, res, next) => {
-      try {
-        const messages = await service.listSellerOrderMessages(
-          Number(req.params.order_id),
-          req.authUser!.store_id,
-        );
-        res.status(200).json(okResponse(messages, 'Mensajes del pedido obtenidos'));
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
-
-  router.post(
-    '/sales/:order_id/messages',
-    requireRoles('admin', 'vendedor'),
-    validateParams(orderIdParamSchema),
-    validateBody(sellerMessageSchema),
-    async (req, res, next) => {
-      try {
-        const created = await service.sendSellerOrderMessage({
-          order_id: Number(req.params.order_id),
-          store_id: req.authUser!.store_id,
-          user_id: req.authUser!.user_id,
-          sender_name: req.authUser!.full_name,
-          message_text: req.body.message_text,
-        });
-        res.status(201).json(okResponse(created, 'Mensaje enviado al comprador'));
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
-
-  router.get('/reviews', requireRoles('admin', 'vendedor'), async (req, res, next) => {
-    try {
-      const reviews = await service.listStoreReviews(req.authUser!.store_id);
-      res.status(200).json(okResponse(reviews, 'Reseñas de la tienda obtenidas'));
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.post(
-    '/reviews/:review_id/reply',
-    requireRoles('admin', 'vendedor'),
-    validateParams(reviewIdParamSchema),
-    validateBody(replyReviewSchema),
-    async (req, res, next) => {
-      try {
-        const updated = await service.replyToReview(
-          Number(req.params.review_id),
-          req.authUser!.store_id,
-          req.body.seller_reply,
-        );
-        res.status(200).json(okResponse(updated, 'Respuesta a reseña publicada'));
       } catch (err) {
         next(err);
       }

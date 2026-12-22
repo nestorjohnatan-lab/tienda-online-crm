@@ -2,24 +2,16 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PoolConnection } from 'mariadb';
-import type { PaginatedData } from '../../../shared/contracts/api-response.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/domain/app-error.js';
 import { parseAndValidateReceipt } from '../../../shared/domain/receipt-validation.js';
 import { generateOrderTrackingToken } from '../../../shared/domain/tracking-token.js';
 import { env } from '../../../shared/infrastructure/config/env.js';
-import { dbPool, withTransaction } from '../../../shared/infrastructure/database/pool.js';
 import { dispatchStoreNotification } from '../../../shared/infrastructure/notifications/notification.service.js';
 import {
-  assertValidOrderStatusTransition,
   type CreatedOrderSummary,
   type CreateOrderInTxInput,
-  type CrmSaleDetail,
-  type CrmSaleListItem,
-  type DashboardSummary,
   type OrderStatus,
-  type PaymentMethod,
   type SaleRepositoryPort,
-  type SalesChannel,
 } from '../domain/sale.repository.js';
 
 interface SvaPedidoRow {
@@ -314,239 +306,6 @@ export class MariaDbSaleRepository implements SaleRepositoryPort {
     };
   }
 
-  async listSales(params: {
-    order_status?: OrderStatus | undefined;
-    sales_channel?: SalesChannel | undefined;
-    q?: string | undefined;
-    page: number;
-    page_size: number;
-  }): Promise<PaginatedData<CrmSaleListItem>> {
-    const conditions: string[] = ['1 = 1'];
-    const sqlParams: unknown[] = [];
-
-    if (params.order_status) {
-      conditions.push('p.estado = ?');
-      sqlParams.push(mapStatusToSvaEstado(params.order_status));
-    }
-    if (params.q) {
-      conditions.push('(p.nro_pedido LIKE ? OR c.nombre LIKE ? OR c.telefono LIKE ?)');
-      const like = `%${params.q}%`;
-      sqlParams.push(like, like, like);
-    }
-
-    const whereClause = conditions.join(' AND ');
-    const offset = (params.page - 1) * params.page_size;
-
-    const countRows = (await dbPool.query(
-      `SELECT COUNT(*) AS total
-         FROM pedidos p
-         LEFT JOIN clientes c ON c.id = p.cliente_id
-        WHERE ${whereClause}`,
-      sqlParams,
-    )) as { total: number }[];
-    const totalItems = Number(countRows[0]?.total ?? 0);
-
-    const rows = (await dbPool.query(
-      `SELECT p.*, COALESCE(c.nombre, 'Cliente Web') AS cliente_nombre
-         FROM pedidos p
-         LEFT JOIN clientes c ON c.id = p.cliente_id
-        WHERE ${whereClause}
-        ORDER BY p.id DESC
-        LIMIT ? OFFSET ?`,
-      [...sqlParams, params.page_size, offset],
-    )) as SvaPedidoRow[];
-
-    return {
-      items: rows.map((r) => this.mapListItem(r)),
-      pagination: {
-        page: params.page,
-        page_size: params.page_size,
-        total_items: totalItems,
-        total_pages: Math.max(1, Math.ceil(totalItems / params.page_size)),
-      },
-    };
-  }
-
-  async findSaleById(orderId: number): Promise<CrmSaleDetail | null> {
-    const rows = (await dbPool.query(
-      `SELECT p.*, COALESCE(c.nombre, 'Cliente Web') AS cliente_nombre
-         FROM pedidos p
-         LEFT JOIN clientes c ON c.id = p.cliente_id
-        WHERE p.id = ?
-        LIMIT 1`,
-      [orderId],
-    )) as SvaPedidoRow[];
-
-    const row = rows[0];
-    if (!row) return null;
-
-    const items = (await dbPool.query(
-      `SELECT pd.id AS order_item_id, pd.producto_id, pr.codigo AS sku_snapshot,
-              pr.nombre AS product_name_snapshot, pd.cantidad, pd.precio_unitario_usd AS unit_price,
-              pd.total_linea_usd AS line_total
-         FROM pedidos_detalles pd
-         INNER JOIN productos pr ON pr.id = pd.producto_id
-        WHERE pd.pedido_id = ?
-        ORDER BY pd.id ASC`,
-      [orderId],
-    )) as {
-      order_item_id: number;
-      product_id: number;
-      sku_snapshot: string;
-      product_name_snapshot: string;
-      cantidad: number;
-      unit_price: number;
-      line_total: number;
-    }[];
-
-    const listItem = this.mapListItem(row);
-
-    return {
-      ...listItem,
-      subtotal: Number(row.subtotal_usd),
-      tax_amount: 0,
-      discount_amount: 0,
-      shipping_address: row.direccion_delivery,
-      notes: row.notas,
-      payment_receipt_data: row.referencia_pago ?? null,
-      items: items.map((i) => ({
-        order_item_id: Number(i.order_item_id),
-        product_id: Number(i.product_id),
-        sku_snapshot: i.sku_snapshot,
-        product_name_snapshot: i.product_name_snapshot,
-        quantity: Number(i.cantidad),
-        unit_price: Number(i.unit_price),
-        line_total: Number(i.line_total),
-      })),
-    };
-  }
-
-  async updateOrderStatus(
-    orderId: number,
-    nextStatus: OrderStatus,
-    actorUserId: number,
-  ): Promise<CrmSaleDetail> {
-    await withTransaction(async (conn) => {
-      const orderRows = (await conn.query(
-        `SELECT id, nro_pedido, estado FROM pedidos WHERE id = ? LIMIT 1 FOR UPDATE`,
-        [orderId],
-      )) as { id: number; nro_pedido: string; estado: string }[];
-      const order = orderRows[0];
-      if (!order) {
-        throw new NotFoundError(`Pedido ${orderId} no encontrado`);
-      }
-
-      const currentStatus = mapSvaEstadoToStatus(order.estado);
-      assertValidOrderStatusTransition(currentStatus, nextStatus);
-
-      const svaEstado = mapStatusToSvaEstado(nextStatus);
-      await conn.query(`UPDATE pedidos SET estado = ?, updated_at = NOW() WHERE id = ?`, [
-        svaEstado,
-        orderId,
-      ]);
-
-      if (nextStatus === 'cancelado') {
-        const depositos = (await conn.query(
-          `SELECT id FROM depositos WHERE es_principal = 1 AND estado = 'activo' LIMIT 1`,
-        )) as { id: number }[];
-        const depositoId = env.DEFAULT_DEPOSITO_ID ?? Number(depositos[0]?.id ?? 1);
-
-        const details = (await conn.query(
-          `SELECT producto_id, cantidad FROM pedidos_detalles WHERE pedido_id = ? ORDER BY producto_id ASC`,
-          [orderId],
-        )) as { producto_id: number; cantidad: number }[];
-
-        for (const item of details) {
-          const prodRows = (await conn.query(
-            `SELECT stock_actual FROM productos WHERE id = ? LIMIT 1 FOR UPDATE`,
-            [item.producto_id],
-          )) as { stock_actual: number }[];
-          const stockBefore = Number(prodRows[0]?.stock_actual ?? 0);
-          const stockAfter = stockBefore + Number(item.cantidad);
-
-          await conn.query(`UPDATE productos SET stock_actual = ? WHERE id = ?`, [
-            stockAfter,
-            item.producto_id,
-          ]);
-          await conn.query(
-            `UPDATE productos_depositos SET stock_actual = stock_actual + ? WHERE producto_id = ? AND deposito_id = ?`,
-            [item.cantidad, item.producto_id, depositoId],
-          );
-          await conn.query(
-            `INSERT INTO inventario_movimientos
-              (producto_id, deposito_id, tipo, cantidad, stock_anterior, stock_resultante, stock_global_resultante, motivo, origen_modulo, referencia_tipo, referencia_id, referencia_codigo, usuario_id)
-             VALUES (?, ?, 'cargo', ?, ?, ?, ?, ?, 'tienda_online', 'pedido_cancelado', ?, ?, ?)`,
-            [
-              item.producto_id,
-              depositoId,
-              item.cantidad,
-              stockBefore,
-              stockAfter,
-              stockAfter,
-              `Devolución por cancelación de pedido ${order.nro_pedido}`,
-              orderId,
-              order.nro_pedido,
-              actorUserId,
-            ],
-          );
-        }
-      }
-    });
-
-    const updated = await this.findSaleById(orderId);
-    if (!updated) throw new Error('Invariant broken: pedido actualizado no encontrado');
-    void dispatchStoreNotification({
-      event_type: 'order_status_changed',
-      order_id: orderId,
-      order_number: updated.order_number,
-      payload: { order_status: nextStatus, actor_user_id: actorUserId },
-    });
-    return updated;
-  }
-
-  async getDashboardSummary(): Promise<DashboardSummary> {
-    const [salesStats] = (await dbPool.query(
-      `SELECT
-          COALESCE(SUM(CASE WHEN estado <> 'rechazado' THEN total_usd ELSE 0 END), 0) AS total_sales_amount,
-          COUNT(*) AS orders_count,
-          COALESCE(SUM(CASE WHEN estado = 'pendiente_verificacion' THEN 1 ELSE 0 END), 0) AS pending_orders_count
-         FROM pedidos`,
-    )) as {
-      total_sales_amount: number;
-      orders_count: number;
-      pending_orders_count: number;
-    }[];
-
-    const [lowStockRow] = (await dbPool.query(
-      `SELECT COUNT(*) AS cnt
-         FROM productos
-        WHERE estado = 'activo' AND stock_actual <= stock_minimo`,
-    )) as { cnt: number }[];
-
-    const [bannersRow] = (await dbPool.query(
-      `SELECT COUNT(*) AS cnt
-         FROM banners_carrusel
-        WHERE activo = 1`,
-    )) as { cnt: number }[];
-
-    const recentRows = (await dbPool.query(
-      `SELECT p.*, COALESCE(c.nombre, 'Cliente Web') AS cliente_nombre
-         FROM pedidos p
-         LEFT JOIN clientes c ON c.id = p.cliente_id
-        ORDER BY p.id DESC
-        LIMIT 5`,
-    )) as SvaPedidoRow[];
-
-    return {
-      total_sales_amount: Number(salesStats?.total_sales_amount ?? 0),
-      orders_count: Number(salesStats?.orders_count ?? 0),
-      pending_orders_count: Number(salesStats?.pending_orders_count ?? 0),
-      low_stock_products_count: Number(lowStockRow?.cnt ?? 0),
-      active_banners_count: Number(bannersRow?.cnt ?? 0),
-      recent_orders: recentRows.map((r) => this.mapListItem(r)),
-    };
-  }
-
   private async resolveCustomerId(
     conn: PoolConnection,
     input: CreateOrderInTxInput,
@@ -607,20 +366,5 @@ export class MariaDbSaleRepository implements SaleRepositoryPort {
     const year = new Date().getUTCFullYear();
     const randomPart = crypto.randomBytes(3).toString('hex').toUpperCase();
     return `PED-${year}-${randomPart}`;
-  }
-
-  private mapListItem(r: SvaPedidoRow): CrmSaleListItem {
-    return {
-      order_id: Number(r.id),
-      order_number: r.nro_pedido,
-      customer_id: Number(r.cliente_id),
-      customer_name: r.cliente_nombre ?? 'Cliente',
-      sales_channel: 'tienda_web',
-      order_status: mapSvaEstadoToStatus(r.estado),
-      payment_method: (r.forma_pago as PaymentMethod) || 'pago_movil',
-      total_amount: Number(r.total_usd),
-      currency: 'USD',
-      created_at: new Date(r.created_at).toISOString(),
-    };
   }
 }

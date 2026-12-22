@@ -1,8 +1,8 @@
 # Reglas de Capa: Backend (`backend/`)
 
 - **Alcance permitido:** Exclusivamente `backend/` y migraciones en `database/`.
-- **Prohibido:** Modificar archivos dentro de `tienda/` o `crm/`.
-- **Arquitectura obligatoria:** DDD + Ports & Adapters (`domain/`, `application/`, `infrastructure/`) por módulo (`auth`, `catalog`, `banners`, `inventory`, `sales`, `customers`, `health`).
+- **Prohibido:** Modificar archivos dentro de `tienda/`.
+- **Arquitectura obligatoria:** DDD + Ports & Adapters (`domain/`, `application/`, `infrastructure/`) por módulo (`auth`, `catalog`, `banners`, `marketplace`, `sales`, `settings`, `health`).
 - **Reglas técnicas clave:**
   - TypeScript en modo estricto (`"strict": true`, sin `any` implícitos).
   - Consultas preparadas parametrizadas obligatorias (prevención de SQLi).
